@@ -51,9 +51,43 @@ function loadStoredSession(): StoredSession | null {
   }
 }
 
+export interface DiscordRoleBadge {
+  id: string
+  name: string
+  color: string
+}
+
+export interface ServerAccess {
+  rankName: string
+  permissions: string[]
+  canAccessAdmin: boolean
+  member: {
+    inGuild: boolean
+    isOwner: boolean
+    isDiscordAdmin: boolean
+    roleIds: string[]
+    roles: DiscordRoleBadge[]
+  }
+  bot: {
+    connected: boolean
+    botTag: string | null
+    guildName: string | null
+    memberCount: number
+    roleCount: number
+    membersIntentEnabled: boolean
+  }
+}
+
+export function getApiBase(): string {
+  return (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '')
+}
+
 export function useDiscordAuth() {
   const discordUser = ref<DiscordUser | null>(null)
+  const accessToken = ref<string | null>(null)
+  const serverAccess = ref<ServerAccess | null>(null)
   const isLoggedIn = computed(() => discordUser.value !== null)
+  const canAccessAdmin = computed(() => Boolean(serverAccess.value?.canAccessAdmin))
   const displayName = computed(() =>
     discordUser.value ? (discordUser.value.global_name || discordUser.value.username) : ''
   )
@@ -63,9 +97,38 @@ export function useDiscordAuth() {
     return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
   })
 
+  async function refreshPermissions() {
+    if (!accessToken.value) {
+      serverAccess.value = null
+      return null
+    }
+    try {
+      const res = await fetch(`${getApiBase()}/api/me/permissions`, {
+        headers: { Authorization: `Bearer ${accessToken.value}` },
+      })
+      if (!res.ok) {
+        serverAccess.value = null
+        return null
+      }
+      const data = await res.json()
+      serverAccess.value = {
+        rankName: data.rankName,
+        permissions: data.permissions || [],
+        canAccessAdmin: Boolean(data.canAccessAdmin),
+        member: data.member,
+        bot: data.bot,
+      }
+      return serverAccess.value
+    } catch {
+      serverAccess.value = null
+      return null
+    }
+  }
+
   function restoreSession() {
     const session = loadStoredSession()
     discordUser.value = session ? session.user : null
+    accessToken.value = session ? session.accessToken : null
   }
 
   function loginWithDiscord(): AuthActionResult | null {
@@ -97,6 +160,9 @@ export function useDiscordAuth() {
 
     const hash = window.location.hash
     if (!hash || (!hash.includes('access_token=') && !hash.includes('error='))) {
+      if (accessToken.value) {
+        await refreshPermissions()
+      }
       return null
     }
 
@@ -134,6 +200,8 @@ export function useDiscordAuth() {
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
       discordUser.value = user
+      accessToken.value = accessToken
+      await refreshPermissions()
       return {
         ok: true,
         message: `Hoş geldin, ${user.global_name || user.username}`,
@@ -147,16 +215,22 @@ export function useDiscordAuth() {
   function logoutFromDiscord(): AuthActionResult {
     localStorage.removeItem(STORAGE_KEY)
     discordUser.value = null
+    accessToken.value = null
+    serverAccess.value = null
     return { ok: true, message: 'Discord oturumu kapatıldı' }
   }
 
   return {
     discordUser,
+    accessToken,
+    serverAccess,
     isLoggedIn,
+    canAccessAdmin,
     displayName,
     avatarUrl,
     loginWithDiscord,
     handleOAuthCallback,
+    refreshPermissions,
     logoutFromDiscord,
   }
 }
