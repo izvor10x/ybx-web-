@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useDiscordAuth } from './composables/useDiscordAuth'
 
 type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin'
 type UpdatesMode = 'announcements' | 'scripts'
@@ -8,11 +9,29 @@ const page = ref<Page>('home')
 const menuOpen = ref(false)
 const showCopy = ref(false)
 const showToast = ref(false)
+const toastMessage = ref('')
 const snowEnabled = ref(true)
 const isLight = ref(false)
 const updatesMode = ref<UpdatesMode>('announcements')
-const isLoggedIn = ref(false)
 const serverIp = 'connect.ybxnewyork.com'
+
+const {
+  discordUser,
+  isLoggedIn,
+  displayName,
+  avatarUrl,
+  loginWithDiscord,
+  handleOAuthCallback,
+  logoutFromDiscord,
+} = useDiscordAuth()
+
+let toastTimer: number | undefined
+function triggerToast(message: string) {
+  toastMessage.value = message
+  showToast.value = true
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { showToast.value = false }, 2600)
+}
 
 const pageTitle = computed(() => ({
   home: 'Hikayen burada başlar.',
@@ -26,7 +45,20 @@ const pageTitle = computed(() => ({
 function navigate(next: Page) { page.value = next; menuOpen.value = false; window.scrollTo({ top: 0, behavior: 'smooth' }) }
 function toggleTheme() { isLight.value = !isLight.value }
 async function copyIp() { try { await navigator.clipboard.writeText(serverIp) } catch { /* unavailable */ }; showCopy.value = true; window.setTimeout(() => showCopy.value = false, 1800) }
-function loginWithDiscord() { isLoggedIn.value = true; showToast.value = true; window.setTimeout(() => showToast.value = false, 2200) }
+function handleDiscordLogin() {
+  const result = loginWithDiscord()
+  if (result) triggerToast(result.message)
+}
+function handleDiscordLogout() {
+  const result = logoutFromDiscord()
+  triggerToast(result.message)
+}
+onMounted(async () => {
+  const result = await handleOAuthCallback()
+  if (!result) return
+  triggerToast(result.message)
+  if (result.loggedInNow) page.value = 'profile'
+})
 
 const updates = [
   { tag: 'SEZON 01', date: '12.08.24', title: 'Şehir yeniden açılıyor.', body: 'Yeni sezonla birlikte New York sokakları sıfırdan nefes alıyor. Karakterini seç, ilk izini bırak.' },
@@ -61,9 +93,9 @@ const activeRule = ref(0)
       <div class="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 md:px-10">
         <button class="group flex items-center gap-3" @click="navigate('home')" aria-label="YBX ana sayfa"><span class="grid h-10 w-10 place-items-center bg-acid text-ink display text-2xl leading-none transition-transform group-hover:-rotate-6">Y</span><span class="display text-3xl leading-none tracking-tight">YBX <i class="font-sans text-xs font-semibold not-italic tracking-[.28em] text-acid">NEW YORK</i></span></button>
         <nav class="hidden items-center gap-7 text-[10px] font-bold uppercase tracking-[.18em] md:flex"><button :class="page === 'home' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('home')">Ana Sayfa</button><button :class="page === 'updates' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('updates')">Güncellemeler</button><button :class="page === 'promos' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('promos')">Tanıtım</button><button :class="page === 'rules' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('rules')">Kurallar</button><button v-if="isLoggedIn" :class="page === 'admin' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('admin')">Admin</button></nav>
-        <div class="flex items-center gap-2"><button class="grid h-10 w-10 place-items-center border border-white/20 text-sm hover:border-acid hover:text-acid" :title="isLight ? 'Koyu moda geç' : 'Açık moda geç'" @click="toggleTheme">{{ isLight ? '☾' : '☼' }}</button><button class="grid h-10 w-10 place-items-center border text-base hover:border-acid hover:text-acid" :class="snowEnabled ? 'border-acid text-acid' : 'border-white/20 text-paper/40'" :aria-label="snowEnabled ? 'Kar yağışını kapat' : 'Kar yağışını aç'" @click="snowEnabled = !snowEnabled">✦</button><button class="hidden border border-acid/70 px-4 py-3 text-[10px] font-bold uppercase tracking-[.16em] text-acid transition hover:bg-acid hover:text-ink sm:block" @click="isLoggedIn ? navigate('profile') : loginWithDiscord">{{ isLoggedIn ? 'Profil ↗' : 'Discord ile giriş' }}</button><button class="grid h-10 w-10 place-items-center border border-white/20 md:hidden" @click="menuOpen = !menuOpen" aria-label="Menüyü aç">☰</button></div>
+        <div class="flex items-center gap-2"><button class="grid h-10 w-10 place-items-center border border-white/20 text-sm hover:border-acid hover:text-acid" :title="isLight ? 'Koyu moda geç' : 'Açık moda geç'" @click="toggleTheme">{{ isLight ? '☾' : '☼' }}</button><button class="grid h-10 w-10 place-items-center border text-base hover:border-acid hover:text-acid" :class="snowEnabled ? 'border-acid text-acid' : 'border-white/20 text-paper/40'" :aria-label="snowEnabled ? 'Kar yağışını kapat' : 'Kar yağışını aç'" @click="snowEnabled = !snowEnabled">✦</button><button class="hidden border border-acid/70 px-4 py-3 text-[10px] font-bold uppercase tracking-[.16em] text-acid transition hover:bg-acid hover:text-ink sm:block" @click="isLoggedIn ? navigate('profile') : handleDiscordLogin()">{{ isLoggedIn ? 'Profil ↗' : 'Discord ile giriş' }}</button><button class="grid h-10 w-10 place-items-center border border-white/20 md:hidden" @click="menuOpen = !menuOpen" aria-label="Menüyü aç">☰</button></div>
       </div>
-      <Transition name="menu"><div v-if="menuOpen" class="border-t border-white/15 p-5 md:hidden"><div class="grid gap-4 text-sm font-bold uppercase tracking-widest"><button @click="navigate('home')">Ana Sayfa</button><button @click="navigate('updates')">Güncellemeler</button><button @click="navigate('promos')">Tanıtım</button><button @click="navigate('rules')">Kurallar</button><button @click="navigate('profile')">Profil</button><button @click="navigate('admin')">Admin</button><button class="mt-2 border border-acid px-4 py-3 text-acid" @click="loginWithDiscord">Discord ile giriş yap</button></div></div></Transition>
+      <Transition name="mobile-menu"><div v-if="menuOpen" class="mobile-menu-backdrop md:hidden"><div class="mobile-menu-panel"><div class="mobile-menu-head"><div><p class="mobile-menu-kicker">YBX / NAVIGATION</p><p class="mobile-menu-title">Şehri keşfet.</p></div><button class="mobile-menu-close" aria-label="Menüyü kapat" @click="menuOpen = false">×</button></div><div class="mobile-menu-grid"><button class="mobile-nav-card" :class="{ active: page === 'home' }" @click="navigate('home')"><span>01</span><strong>Ana Sayfa</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'updates' }" @click="navigate('updates')"><span>02</span><strong>Güncellemeler</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'promos' }" @click="navigate('promos')"><span>03</span><strong>Tanıtım</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'rules' }" @click="navigate('rules')"><span>04</span><strong>Kurallar</strong><em>↗</em></button><button v-if="isLoggedIn" class="mobile-nav-card" :class="{ active: page === 'profile' }" @click="navigate('profile')"><span>05</span><strong>Profil</strong><em>↗</em></button><button v-if="isLoggedIn" class="mobile-nav-card" :class="{ active: page === 'admin' }" @click="navigate('admin')"><span>06</span><strong>Admin</strong><em>↗</em></button></div><div class="mobile-menu-footer"><span>{{ isLoggedIn ? 'DISCORD BAĞLI' : 'HENÜZ GİRİŞ YAPILMADI' }}</span><button @click="isLoggedIn ? navigate('profile') : handleDiscordLogin()">{{ isLoggedIn ? 'Profilime git' : 'Discord ile giriş yap' }} <b>↗</b></button></div></div></div></Transition>
     </header>
 
     <main><Transition name="page" mode="out-in">
@@ -77,7 +109,7 @@ const activeRule = ref(0)
 
         <div v-else-if="page === 'promos'" class="grid gap-5 md:grid-cols-3"><article v-for="card in promoCards" :key="card.no" class="promo-card group relative min-h-[470px] overflow-hidden border border-white/15 p-6"><img src="/ybx.png" :alt="card.title" class="absolute inset-0 h-full w-full object-cover opacity-30 grayscale transition duration-700 group-hover:scale-110 group-hover:opacity-55" :style="{ objectPosition: card.pos }" /><div class="absolute inset-0 bg-gradient-to-t from-ink via-ink/50 to-transparent" /><div class="relative flex h-full flex-col justify-between"><div class="flex items-start justify-between"><span class="display text-6xl text-acid">{{ card.no }}</span><span class="border border-white/25 px-3 py-2 text-[9px] font-black uppercase tracking-[.2em]">{{ card.label }}</span></div><div><h2 class="display text-5xl leading-[.88]">{{ card.title }}</h2><p class="mt-5 text-sm leading-6 text-paper/65">{{ card.body }}</p></div></div></article></div>
 
-        <div v-else-if="page === 'profile'" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><div class="profile-panel border border-ink/20 p-7 md:p-10"><div class="flex flex-col gap-8 sm:flex-row sm:items-center"><div class="grid h-24 w-24 shrink-0 place-items-center bg-acid display text-6xl text-ink">{{ isLoggedIn ? 'G' : '?' }}</div><div><p class="mb-2 text-[10px] font-black uppercase tracking-[.2em] text-ink/45">DISCORD PROFİLİ</p><h2 class="display text-5xl">{{ isLoggedIn ? 'GoofyBoy' : 'Henüz giriş yapılmadı.' }}</h2><p class="mt-3 text-sm text-ink/60">{{ isLoggedIn ? 'YBX / New York City' : 'Profilini görmek için Discord hesabınla giriş yap.' }}</p></div></div><div class="mt-12 grid gap-3 border-t border-ink/20 pt-8 sm:grid-cols-3"><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">KARAKTER</p><p class="mt-2 font-bold">{{ isLoggedIn ? 'Alex Carter' : '—' }}</p></div><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">DURUM</p><p class="mt-2 font-bold text-acid">{{ isLoggedIn ? 'ŞEHİRDE' : 'BEKLEMEDE' }}</p></div><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">KATILIM</p><p class="mt-2 font-bold">{{ isLoggedIn ? '12 SAHNE' : '—' }}</p></div></div></div><aside class="border border-ink/20 p-7"><p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">HIZLI İŞLEMLER</p><div class="mt-6 grid gap-3"><button class="w-full bg-acid px-5 py-4 text-xs font-black uppercase tracking-[.16em] text-ink hover:bg-paper" @click="loginWithDiscord">{{ isLoggedIn ? 'Discord bağlı ✓' : 'Discord ile giriş yap' }}</button><button class="w-full border border-ink/20 px-5 py-4 text-xs font-black uppercase tracking-[.16em] text-ink/65 hover:border-acid hover:text-ink" @click="navigate('updates')">Güncellemeleri gör</button></div><p class="mt-6 text-xs leading-5 text-ink/50">OAuth altyapısı hazır. Discord bot ve callback bilgileri eklendiğinde gerçek kullanıcı verisi burada görünecek.</p></aside></div>
+        <div v-else-if="page === 'profile'" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><div class="profile-panel border border-ink/20 p-7 md:p-10"><div class="flex flex-col gap-8 sm:flex-row sm:items-center"><img v-if="avatarUrl" :src="avatarUrl" :alt="displayName" class="h-24 w-24 shrink-0 border border-acid object-cover" /><div v-else class="grid h-24 w-24 shrink-0 place-items-center bg-acid display text-6xl text-ink">{{ isLoggedIn ? displayName.charAt(0).toUpperCase() : '?' }}</div><div><p class="mb-2 text-[10px] font-black uppercase tracking-[.2em] text-ink/45">DISCORD PROFİLİ</p><h2 class="display text-5xl">{{ isLoggedIn ? displayName : 'Henüz giriş yapılmadı.' }}</h2><p class="mt-3 text-sm text-ink/60">{{ discordUser ? `@${discordUser.username} · ID: ${discordUser.id}` : 'Profilini görmek için Discord hesabınla giriş yap.' }}</p></div></div><div class="mt-12 grid gap-3 border-t border-ink/20 pt-8 sm:grid-cols-3"><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">KARAKTER</p><p class="mt-2 font-bold">{{ isLoggedIn ? displayName : '—' }}</p></div><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">DURUM</p><p class="mt-2 font-bold text-acid">{{ isLoggedIn ? 'DISCORD BAĞLI' : 'BEKLEMEDE' }}</p></div><div><p class="text-[9px] font-black uppercase tracking-[.2em] text-ink/45">KATILIM</p><p class="mt-2 font-bold">{{ isLoggedIn ? 'AKTİF OTURUM' : '—' }}</p></div></div></div><aside class="border border-ink/20 p-7"><p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">HIZLI İŞLEMLER</p><div class="mt-6 grid gap-3"><button class="w-full bg-acid px-5 py-4 text-xs font-black uppercase tracking-[.16em] text-ink hover:bg-paper" @click="isLoggedIn ? handleDiscordLogout() : handleDiscordLogin()">{{ isLoggedIn ? 'Çıkış yap' : 'Discord ile giriş yap' }}</button><button class="w-full border border-ink/20 px-5 py-4 text-xs font-black uppercase tracking-[.16em] text-ink/65 hover:border-acid hover:text-ink" @click="navigate('updates')">Güncellemeleri gör</button></div><p class="mt-6 text-xs leading-5 text-ink/50">{{ isLoggedIn ? 'Discord hesabın aktif oturumla bağlı.' : 'Discord OAuth2 ile giriş yaptığında gerçek kullanıcı bilgilerin burada görünecek.' }}</p></aside></div>
 
         <div v-else class="admin-layout grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]"><aside class="border border-ink/20 p-5"><p class="display text-2xl">YBX / OPS</p><p class="mt-2 text-[10px] uppercase tracking-[.2em] text-ink/45">ADMIN CONSOLE</p><nav class="mt-8 grid gap-2"><button class="admin-nav active">Genel bakış <span>01</span></button><button class="admin-nav">Duyurular <span>02</span></button><button class="admin-nav">Script güncellemeleri <span>03</span></button><button class="admin-nav">Kurallar <span>04</span></button><button class="admin-nav">Kullanıcılar <span>05</span></button></nav></aside><div class="grid gap-5"><div class="grid gap-5 md:grid-cols-3"><div class="admin-stat"><span>AKTİF OYUNCU</span><strong>—</strong><small>Discord entegrasyonu bekleniyor</small></div><div class="admin-stat"><span>YAYINDAKİ DUYURU</span><strong>03</strong><small>Son 30 gün</small></div><div class="admin-stat"><span>SCRIPT SÜRÜMÜ</span><strong>1.4.0</strong><small>Son güncelleme 14.08.24</small></div></div><div class="border border-ink/20 p-6 md:p-8"><div class="flex items-center justify-between"><div><p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">YÖNETİM ALANI</p><h2 class="display mt-2 text-4xl">İçerik akışı</h2></div><span class="border border-acid px-3 py-2 text-[9px] font-black uppercase tracking-[.16em] text-acid">UI READY</span></div><div class="mt-8 grid gap-3"><div class="admin-row"><span><b>Yeni duyuru oluştur</b><small>Topluluğa haber ver</small></span><button>+</button></div><div class="admin-row"><span><b>Script sürümünü yayınla</b><small>Değişiklik notlarını ekle</small></span><button>+</button></div><div class="admin-row"><span><b>Kuralları düzenle</b><small>Rulebook içeriğini güncelle</small></span><button>+</button></div></div></div></div></div>
         </div>
@@ -85,6 +117,6 @@ const activeRule = ref(0)
     </Transition></main>
 
     <footer class="relative border-t border-white/15 bg-ink px-5 py-8 md:px-10"><div class="mx-auto flex max-w-[1440px] flex-col justify-between gap-5 text-[10px] font-bold uppercase tracking-[.2em] text-paper/45 sm:flex-row"><span>© 2024 YBX NEW YORK</span><span>Built for stories that matter.</span><span>Discord / Instagram ↗</span></div></footer>
-    <div v-if="snowEnabled" class="snow-layer" aria-hidden="true"><span v-for="(flake, index) in snowflakes" :key="index" class="snowflake" :style="{ left: flake.left, animationDelay: flake.delay, animationDuration: flake.duration, width: flake.size, height: flake.size, opacity: flake.opacity, '--drift': flake.drift }" /></div><div v-if="showCopy" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 bg-acid px-5 py-3 text-xs font-bold uppercase tracking-widest text-ink shadow-2xl">Sunucu adresi kopyalandı</div><div v-if="showToast" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 border border-acid bg-ink px-5 py-3 text-xs font-bold uppercase tracking-widest text-acid shadow-2xl">Discord demo oturumu açıldı</div>
+    <div v-if="snowEnabled" class="snow-layer" aria-hidden="true"><span v-for="(flake, index) in snowflakes" :key="index" class="snowflake" :style="{ left: flake.left, animationDelay: flake.delay, animationDuration: flake.duration, width: flake.size, height: flake.size, opacity: flake.opacity, '--drift': flake.drift }" /></div><div v-if="showCopy" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 bg-acid px-5 py-3 text-xs font-bold uppercase tracking-widest text-ink shadow-2xl">Sunucu adresi kopyalandı</div><div v-if="showToast" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 border border-acid bg-ink px-5 py-3 text-xs font-bold uppercase tracking-widest text-acid shadow-2xl">{{ toastMessage }}</div>
   </div>
 </template>
