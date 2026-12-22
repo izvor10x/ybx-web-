@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getApiBase, useDiscordAuth } from './composables/useDiscordAuth'
 
 type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin'
@@ -14,6 +14,8 @@ const toastMessage = ref('')
 const snowEnabled = ref(true)
 const isLight = ref(false)
 const updatesMode = ref<UpdatesMode>('announcements')
+const visibleUpdatesCount = ref(12)
+const selectedUpdate = ref<any>(null)
 const serverIp = 'connect.hiveyork.com'
 
 const {
@@ -37,6 +39,7 @@ const discordMembers = ref<any[]>([])
 const roleRankDrafts = ref<Record<string, { rankName: string; permissions: string[] }>>({})
 const adminLoading = ref(false)
 const newAnnouncement = ref({ tag: 'DUYURU', title: '', body: '' })
+const syncChannelId = ref('')
 const newScript = ref({ tag: 'SCRIPT 1.4.1', title: '', body: '' })
 const newRule = ref({ category: '', title: '', body: '', pointsText: '' })
 
@@ -90,7 +93,12 @@ async function loadAdminData() {
       const res = await fetch(`${getApiBase()}/api/admin/overview`, {
         headers: { Authorization: `Bearer ${accessToken.value}` },
       })
-      if (res.ok) adminOverview.value = await res.json()
+      if (res.ok) {
+        adminOverview.value = await res.json()
+        if (adminOverview.value?.bot?.updatesChannelId && !syncChannelId.value) {
+          syncChannelId.value = adminOverview.value.bot.updatesChannelId
+        }
+      }
     }
     if (hasPermission('users')) {
       const res = await fetch(`${getApiBase()}/api/admin/discord-data`, {
@@ -147,6 +155,22 @@ function toggleRolePermission(roleId: string, perm: string) {
     draft.permissions = draft.permissions.filter((p) => p !== perm)
   } else {
     draft.permissions.push(perm)
+  }
+}
+
+async function syncDiscordChannel() {
+  if (!accessToken.value || !syncChannelId.value.trim()) return
+  const res = await fetch(`${getApiBase()}/api/admin/sync-channel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken.value}` },
+    body: JSON.stringify({ channelId: syncChannelId.value.trim() }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.ok) {
+    if (Array.isArray(data.updates)) updates.value = data.updates
+    triggerToast(`Kanal senkronize edildi (${data.added || 0} yeni mesaj).`)
+  } else {
+    triggerToast(data.error || 'Kanal senkronize edilemedi.')
   }
 }
 
@@ -275,12 +299,32 @@ function handleDiscordLogout() {
   if (page.value === 'admin') page.value = 'home'
   triggerToast(result.message)
 }
+let eventSource: EventSource | null = null
+
 onMounted(async () => {
   await loadContent()
+  try {
+    eventSource = new EventSource(`${getApiBase()}/api/events`)
+    eventSource.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        if ((data.type === 'update_added' || data.type === 'updates_synced') && Array.isArray(data.updates)) {
+          updates.value = data.updates
+          if (data.type === 'update_added' && data.item?.title) {
+            triggerToast(`Duyuru paylaşıldı: ${data.item.title}`)
+          }
+        }
+      } catch { /* ignore parse error */ }
+    }
+  } catch { /* sse unavailable */ }
   const result = await handleOAuthCallback()
   if (!result) return
   triggerToast(result.message)
   if (result.loggedInNow) page.value = 'profile'
+})
+
+onUnmounted(() => {
+  eventSource?.close()
 })
 
 const updates = ref([
@@ -326,7 +370,51 @@ const activeRule = ref(0)
 
       <section v-else key="subpage" class="subpage-dark relative min-h-screen bg-ink text-paper"><div class="absolute inset-x-0 top-0 h-2 bg-acid" /><div class="mx-auto max-w-[1440px] px-5 pb-24 pt-24 md:px-10 md:pt-32 page-shell"><div class="mb-14 flex items-end justify-between border-b-2 border-ink pb-8"><div><p class="mb-4 text-[10px] font-bold uppercase tracking-[.3em] text-black/50">HIVE YORK / NEW YORK / 2024</p><h1 class="display text-[clamp(3.4rem,8vw,7rem)] leading-[.82]">{{ pageTitle }}</h1></div><span class="hidden text-7xl font-black text-ink/10 md:block">0{{ page === 'updates' ? 2 : page === 'rules' ? 3 : page === 'promos' ? 4 : page === 'profile' ? 5 : 6 }}</span></div>
 
-        <div v-if="page === 'updates'"><div class="mb-8 flex flex-wrap items-center gap-2 border-y border-ink/20 py-3"><span class="mr-4 text-[10px] font-black uppercase tracking-[.2em] text-ink/45">GÜNCEL AKIŞ</span><button class="px-4 py-2 text-[10px] font-black uppercase tracking-[.16em]" :class="updatesMode === 'announcements' ? 'bg-acid text-ink' : 'text-ink/45 hover:text-ink'" @click="updatesMode = 'announcements'">Duyurular</button><button class="px-4 py-2 text-[10px] font-black uppercase tracking-[.16em]" :class="updatesMode === 'scripts' ? 'bg-acid text-ink' : 'text-ink/45 hover:text-ink'" @click="updatesMode = 'scripts'">Script güncellemeleri</button></div><TransitionGroup name="cards" tag="div" class="grid gap-4 lg:grid-cols-3"><article v-for="(item, i) in (updatesMode === 'announcements' ? updates : scriptUpdates)" :key="`${updatesMode}-${item.title}`" class="group flex min-h-[330px] flex-col justify-between border border-ink/20 p-6 transition duration-300 hover:-translate-y-2 hover:bg-ink hover:text-paper"><div class="flex justify-between text-[10px] font-bold uppercase tracking-[.2em] text-black/50 group-hover:text-acid"><span>{{ item.tag }}</span><span>{{ item.date }}</span></div><div><div class="mb-5 text-4xl font-black text-acid/80">0{{ i + 1 }}</div><h2 class="display text-4xl leading-[.9]">{{ item.title }}</h2><p class="mt-5 text-sm leading-6 text-black/60 group-hover:text-paper/60">{{ item.body }}</p></div></article></TransitionGroup></div>
+        <div v-if="page === 'updates'">
+          <div class="mb-8 flex flex-wrap items-center justify-between gap-4 border-y border-ink/20 py-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="mr-4 text-[10px] font-black uppercase tracking-[.2em] text-ink/45">GÜNCEL AKIŞ</span>
+              <button class="px-4 py-2 text-[10px] font-black uppercase tracking-[.16em]" :class="updatesMode === 'announcements' ? 'bg-acid text-ink' : 'text-ink/45 hover:text-ink'" @click="updatesMode = 'announcements'; visibleUpdatesCount = 12">Duyurular ({{ updates.length }})</button>
+              <button class="px-4 py-2 text-[10px] font-black uppercase tracking-[.16em]" :class="updatesMode === 'scripts' ? 'bg-acid text-ink' : 'text-ink/45 hover:text-ink'" @click="updatesMode = 'scripts'; visibleUpdatesCount = 12">Script güncellemeleri ({{ scriptUpdates.length }})</button>
+            </div>
+          </div>
+          <TransitionGroup name="cards" tag="div" class="grid gap-4 lg:grid-cols-3">
+            <article v-for="(item, i) in (updatesMode === 'announcements' ? updates : scriptUpdates).slice(0, visibleUpdatesCount)" :key="`${updatesMode}-${item.sourceMessageId || item.title}-${i}`" class="group flex h-[340px] cursor-pointer flex-col justify-between border border-ink/20 p-6 transition duration-300 hover:-translate-y-1.5 hover:border-acid hover:bg-ink hover:text-paper" @click="selectedUpdate = item">
+              <div class="flex justify-between text-[10px] font-bold uppercase tracking-[.2em] text-black/50 group-hover:text-acid">
+                <span>{{ item.tag }}</span>
+                <span>{{ item.date }}</span>
+              </div>
+              <div class="my-auto py-3">
+                <div class="mb-3 text-3xl font-black text-acid/85">{{ String(i + 1).padStart(2, '0') }}</div>
+                <h2 class="display line-clamp-2 text-3xl leading-[.92]">{{ item.title }}</h2>
+                <p class="mt-3 line-clamp-4 whitespace-pre-line text-sm leading-6 text-black/60 group-hover:text-paper/70">{{ item.body }}</p>
+              </div>
+              <div class="flex items-center justify-between border-t border-ink/10 pt-3 text-[10px] font-black uppercase tracking-[.18em] text-ink/45 group-hover:border-white/15 group-hover:text-acid">
+                <span>Detayı oku</span>
+                <span>↗</span>
+              </div>
+            </article>
+          </TransitionGroup>
+          <div v-if="(updatesMode === 'announcements' ? updates : scriptUpdates).length > visibleUpdatesCount" class="mt-8 flex justify-center">
+            <button class="border border-acid px-7 py-3.5 text-xs font-black uppercase tracking-[.18em] text-acid hover:bg-acid hover:text-ink" @click="visibleUpdatesCount += 12">
+              Daha fazla yükle ({{ (updatesMode === 'announcements' ? updates : scriptUpdates).length - visibleUpdatesCount }} kaldı)
+            </button>
+          </div>
+          <div v-if="selectedUpdate" class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" @click.self="selectedUpdate = null">
+            <div class="max-h-[85vh] w-full max-w-2xl overflow-y-auto border border-acid bg-ink p-6 text-paper shadow-2xl md:p-8">
+              <div class="flex items-center justify-between border-b border-white/15 pb-4">
+                <div class="flex items-center gap-3 text-[10px] font-black uppercase tracking-[.2em] text-acid">
+                  <span>{{ selectedUpdate.tag }}</span>
+                  <span class="text-paper/40">·</span>
+                  <span class="text-paper/60">{{ selectedUpdate.date }}</span>
+                </div>
+                <button class="grid h-8 w-8 place-items-center border border-white/20 text-lg hover:border-acid hover:text-acid" @click="selectedUpdate = null">×</button>
+              </div>
+              <h2 class="display mt-6 text-4xl leading-[.92] text-paper md:text-5xl">{{ selectedUpdate.title }}</h2>
+              <p class="mt-6 whitespace-pre-line text-sm leading-7 text-paper/80">{{ selectedUpdate.body }}</p>
+            </div>
+          </div>
+        </div>
 
         <div v-else-if="page === 'rules'" class="grid gap-12 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-24"><aside class="lg:sticky lg:top-10 lg:self-start"><p class="mb-6 max-w-[220px] text-sm leading-6 text-ink/60">Hive York’ta herkes aynı şehrin hikâyesini yazıyor. Aşağıdaki ilkeler bu hikâyeyi birlikte iyi tutmak için var.</p><div class="mb-8 h-px w-16 bg-acid" /><p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">İÇERİK</p><nav class="mt-5 grid gap-3"><button v-for="(rule, index) in rules" :key="rule.no" class="flex items-center gap-3 text-left text-[11px] font-bold uppercase tracking-[.12em]" :class="activeRule === index ? 'text-ink' : 'text-ink/35 hover:text-ink/70'" @click="activeRule = index"><span class="font-mono text-acid">{{ rule.no }}</span>{{ rule.category }}</button></nav></aside><div class="border-t-2 border-ink"><article v-for="(rule, index) in rules" :key="rule.no" class="border-b border-ink/20" :class="activeRule === index ? 'pb-8' : ''"><button class="flex w-full items-center justify-between gap-6 py-6 text-left" @click="activeRule = activeRule === index ? -1 : index"><div class="flex items-center gap-5 md:gap-10"><span class="font-mono text-xs font-bold text-acid">{{ rule.no }}</span><div><p class="mb-2 text-[9px] font-black uppercase tracking-[.25em] text-ink/40">{{ rule.category }}</p><h2 class="display text-[clamp(1.9rem,4vw,3.5rem)] leading-[.85]">{{ rule.title }}</h2></div></div><span class="grid h-9 w-9 shrink-0 place-items-center border border-ink/20 text-xl transition duration-300" :class="activeRule === index ? 'rotate-45 bg-acid border-acid' : ''">+</span></button><div class="accordion-content" :class="{ 'is-open': activeRule === index }"><div class="overflow-hidden"><div class="grid gap-8 pl-10 md:grid-cols-[minmax(0,1fr)_minmax(260px,340px)] md:pl-[76px]"><p class="max-w-xl text-sm leading-7 text-ink/65">{{ rule.body }}</p><ul class="grid gap-3 text-xs font-medium leading-5 text-ink/70"><li v-for="point in rule.points" :key="point" class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-acid" />{{ point }}</li></ul></div></div></div></article></div></div>
 
@@ -382,6 +470,14 @@ const activeRule = ref(0)
             </div>
 
             <div v-else-if="adminTab === 'announcements'" class="grid gap-5">
+              <div class="border border-ink/20 p-6 md:p-8">
+                <p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">DISCORD GÜNCELLEME KANALI OTOMASYONU</p>
+                <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <input v-model="syncChannelId" placeholder="Discord Kanal ID (ör. 150926...)" class="flex-1 border border-ink/20 bg-transparent px-4 py-3 text-xs outline-none focus:border-acid" />
+                  <button class="border border-acid px-5 py-3 text-[10px] font-black uppercase tracking-[.16em] text-acid hover:bg-acid hover:text-ink" @click="syncDiscordChannel">Kanalı Bağla & Geçmişi Çek</button>
+                </div>
+                <p class="mt-2 text-[11px] text-ink/50">Bot aktif olduğu sürece bu kanala atılan her yeni mesaj otomatik olarak Güncellemeler sekmesine eklenir.</p>
+              </div>
               <div class="border border-ink/20 p-6 md:p-8">
                 <p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">YENİ DUYURU</p>
                 <div class="mt-4 grid gap-3 md:grid-cols-2">
@@ -501,6 +597,12 @@ const activeRule = ref(0)
     </Transition></main>
 
     <footer class="relative border-t border-white/15 bg-ink px-5 py-8 md:px-10"><div class="mx-auto flex max-w-[1440px] flex-col justify-between gap-5 text-[10px] font-bold uppercase tracking-[.2em] text-paper/45 sm:flex-row"><span>© 2024 HIVE YORK</span><span>Built for stories that matter.</span><span>Discord / Instagram ↗</span></div></footer>
-    <div v-if="snowEnabled" class="snow-layer" aria-hidden="true"><span v-for="(flake, index) in snowflakes" :key="index" class="snowflake" :style="{ left: flake.left, animationDelay: flake.delay, animationDuration: flake.duration, width: flake.size, height: flake.size, opacity: flake.opacity, '--drift': flake.drift }" /></div><div v-if="showCopy" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 bg-acid px-5 py-3 text-xs font-bold uppercase tracking-widest text-ink shadow-2xl">Sunucu adresi kopyalandı</div><div v-if="showToast" class="fixed bottom-7 left-1/2 z-40 -translate-x-1/2 border border-acid bg-ink px-5 py-3 text-xs font-bold uppercase tracking-widest text-acid shadow-2xl">{{ toastMessage }}</div>
+    <div v-if="snowEnabled" class="snow-layer" aria-hidden="true"><span v-for="(flake, index) in snowflakes" :key="index" class="snowflake" :style="{ left: flake.left, animationDelay: flake.delay, animationDuration: flake.duration, width: flake.size, height: flake.size, opacity: flake.opacity, '--drift': flake.drift }" /></div>
+    <Transition name="toast-slide">
+      <div v-if="showCopy" class="fixed left-5 top-1/2 z-40 -translate-y-1/2 border-l-4 border-ink bg-acid px-5 py-3.5 text-xs font-bold uppercase tracking-widest text-ink shadow-2xl">Sunucu adresi kopyalandı</div>
+    </Transition>
+    <Transition name="toast-slide">
+      <div v-if="showToast" class="fixed left-5 top-1/2 z-40 max-w-xs -translate-y-1/2 border border-acid border-l-4 bg-ink px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-acid shadow-2xl">{{ toastMessage }}</div>
+    </Transition>
   </div>
 </template>

@@ -36,6 +36,7 @@ const DEFAULT_STORE = {
   ],
   // { [discordRoleId]: { rankName: string, permissions: string[] } }
   roleRanks: structuredClone(DEFAULT_ROLE_RANKS),
+  updatesChannelId: '',
 }
 
 export function readStore() {
@@ -59,6 +60,7 @@ export function readStore() {
       scriptUpdates: Array.isArray(parsed.scriptUpdates) ? parsed.scriptUpdates : structuredClone(DEFAULT_STORE.scriptUpdates),
       rules: Array.isArray(parsed.rules) ? parsed.rules : structuredClone(DEFAULT_STORE.rules),
       roleRanks,
+      updatesChannelId: typeof parsed.updatesChannelId === 'string' ? parsed.updatesChannelId : '',
     }
   } catch {
     return structuredClone(DEFAULT_STORE)

@@ -8,10 +8,23 @@ import {
   getGuildRoles,
   getMemberRolesAndStatus,
   startDiscordBot,
+  syncUpdatesChannelHistory,
 } from './bot.mjs'
 
 const app = express()
 const PORT = Number(process.env.PORT || 3001)
+const sseClients = new Set()
+
+function broadcastEvent(payload) {
+  const data = `data: ${JSON.stringify(payload)}\n\n`
+  for (const res of sseClients) {
+    try {
+      res.write(data)
+    } catch {
+      sseClients.delete(res)
+    }
+  }
+}
 
 app.use(cors({ origin: true, credentials: true }))
 app.use(express.json())
@@ -110,6 +123,16 @@ app.get('/api/content', (_req, res) => {
   })
 })
 
+app.get('/api/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache')
+  res.setHeader('Connection', 'keep-alive')
+  res.flushHeaders?.()
+  res.write('data: {"type":"connected"}\n\n')
+  sseClients.add(res)
+  req.on('close', () => sseClients.delete(res))
+})
+
 // --- Authenticated user permissions ---
 app.get('/api/me/permissions', requireDiscordAuth, (req, res) => {
   res.json({
@@ -145,14 +168,32 @@ app.post('/api/admin/announcements', requireDiscordAuth, requirePermission('anno
   }
   const store = readStore()
   const today = new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-  store.updates.unshift({
+  const item = {
     tag: (tag || 'DUYURU').trim().toUpperCase(),
     date: (date || today).trim(),
     title: title.trim(),
     body: body.trim(),
-  })
+  }
+  store.updates.unshift(item)
   writeStore(store)
+  broadcastEvent({ type: 'update_added', item, updates: store.updates })
   res.json({ ok: true, updates: store.updates })
+})
+
+app.post('/api/admin/sync-channel', requireDiscordAuth, requirePermission('announcements'), async (req, res) => {
+  const channelId = String(req.body?.channelId || '').trim()
+  if (!channelId) {
+    return res.status(400).json({ error: 'Kanal ID zorunludur.' })
+  }
+  const store = readStore()
+  store.updatesChannelId = channelId
+  writeStore(store)
+  const result = await syncUpdatesChannelHistory(channelId)
+  if (!result.ok) {
+    return res.status(400).json({ error: result.reason })
+  }
+  broadcastEvent({ type: 'updates_synced', updates: result.updates })
+  res.json(result)
 })
 
 app.delete('/api/admin/announcements/:index', requireDiscordAuth, requirePermission('announcements'), (req, res) => {
@@ -265,5 +306,5 @@ app.put('/api/admin/role-ranks', requireDiscordAuth, requirePermission('users'),
 
 app.listen(PORT, () => {
   console.log(`[Server] Hive York API çalışıyor: http://localhost:${PORT}`)
-  startDiscordBot()
+  startDiscordBot({ onUpdate: broadcastEvent })
 })
