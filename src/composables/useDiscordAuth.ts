@@ -69,7 +69,7 @@ export function useDiscordAuth() {
   }
 
   function loginWithDiscord(): AuthActionResult | null {
-    const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID?.trim()
+    const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID?.trim() || '1458896147505741824'
     if (!clientId) {
       return {
         ok: false,
