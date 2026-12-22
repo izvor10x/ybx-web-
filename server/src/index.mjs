@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
-import { ALL_PERMISSIONS, readStore, writeStore } from './store.mjs'
+import { ALL_PERMISSIONS, GOD_ROLE_ID, readStore, writeStore } from './store.mjs'
 import {
   getBotStatus,
   getGuildMembers,
@@ -37,21 +37,17 @@ function computeUserAccess(memberInfo, roleRanks) {
   const permSet = new Set()
   let rankName = memberInfo.inGuild ? 'Üye' : 'Sunucu Dışı'
 
-  if (memberInfo.isOwner) {
-    rankName = 'Kurucu'
-    ALL_PERMISSIONS.forEach((p) => permSet.add(p))
-  } else if (memberInfo.isDiscordAdmin) {
-    rankName = 'Yönetici'
+  if (memberInfo.roleIds.includes(GOD_ROLE_ID)) {
+    rankName = 'GOD'
     ALL_PERMISSIONS.forEach((p) => permSet.add(p))
   }
 
   for (const role of memberInfo.roles) {
+    if (role.id === GOD_ROLE_ID) continue
     const config = roleRanks[role.id]
     if (config) {
-      if (rankName === 'Üye' || (!memberInfo.isOwner && !memberInfo.isDiscordAdmin)) {
-        if (config.rankName && rankName === 'Üye') {
-          rankName = config.rankName
-        }
+      if (rankName === 'Üye' && config.rankName) {
+        rankName = config.rankName
       }
       if (Array.isArray(config.permissions)) {
         config.permissions.forEach((p) => {

@@ -175,32 +175,32 @@ export function useDiscordAuth() {
       return { ok: false, message: 'Discord girişi iptal edildi' }
     }
 
-    const accessToken = params.get('access_token')
+    const tokenFromHash = params.get('access_token')
     const state = params.get('state')
     const expectedState = sessionStorage.getItem(STATE_KEY)
     sessionStorage.removeItem(STATE_KEY)
 
-    if (!accessToken || !expectedState || state !== expectedState) {
+    if (!tokenFromHash || !expectedState || state !== expectedState) {
       return { ok: false, message: 'Discord oturum doğrulaması başarısız oldu' }
     }
 
     const expiresInSec = Number(params.get('expires_in') || '604800')
     try {
       const response = await fetch('https://discord.com/api/users/@me', {
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${tokenFromHash}` },
       })
       if (!response.ok) {
         return { ok: false, message: 'Discord kullanıcı bilgisi alınamadı' }
       }
       const user = (await response.json()) as DiscordUser
       const session: StoredSession = {
-        accessToken,
+        accessToken: tokenFromHash,
         expiresAt: Date.now() + expiresInSec * 1000,
         user,
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
       discordUser.value = user
-      accessToken.value = accessToken
+      accessToken.value = tokenFromHash
       await refreshPermissions()
       return {
         ok: true,

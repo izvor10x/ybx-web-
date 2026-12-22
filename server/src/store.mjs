@@ -6,6 +6,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DATA_DIR = path.resolve(__dirname, '../data')
 const STORE_PATH = path.join(DATA_DIR, 'store.json')
 
+export const ALL_PERMISSIONS = ['overview', 'announcements', 'scripts', 'rules', 'users']
+export const GOD_ROLE_ID = '1509578239402836018'
+
+const DEFAULT_ROLE_RANKS = {
+  [GOD_ROLE_ID]: {
+    rankName: 'GOD',
+    permissions: [...ALL_PERMISSIONS],
+  },
+}
+
 const DEFAULT_STORE = {
   updates: [
     { tag: 'SEZON 01', date: '12.08.24', title: 'Şehir yeniden açılıyor.', body: 'Yeni sezonla birlikte New York sokakları sıfırdan nefes alıyor. Karakterini seç, ilk izini bırak.' },
@@ -25,10 +35,8 @@ const DEFAULT_STORE = {
     { no: '05', category: 'ŞEHİR DÜZENİ', title: 'Şehri canlı tut.', body: 'New York, herkesin ortak sahnesi. Küçük detaylar ve tutarlı davranışlar şehrin atmosferini ayakta tutar.', points: ['Gerçekçi ve tutarlı bir dil kullan.', 'Gereksiz kaosla diğer oyuncuların oyununu bölme.', 'Şehirdeki olayların sürekliliğine katkı sağla.'] },
   ],
   // { [discordRoleId]: { rankName: string, permissions: string[] } }
-  roleRanks: {},
+  roleRanks: structuredClone(DEFAULT_ROLE_RANKS),
 }
-
-export const ALL_PERMISSIONS = ['overview', 'announcements', 'scripts', 'rules', 'users']
 
 export function readStore() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -41,11 +49,16 @@ export function readStore() {
   try {
     const raw = fs.readFileSync(STORE_PATH, 'utf8')
     const parsed = JSON.parse(raw)
+    const roleRanks = parsed.roleRanks && typeof parsed.roleRanks === 'object' ? parsed.roleRanks : {}
+    roleRanks[GOD_ROLE_ID] = {
+      rankName: 'GOD',
+      permissions: [...ALL_PERMISSIONS],
+    }
     return {
       updates: Array.isArray(parsed.updates) ? parsed.updates : structuredClone(DEFAULT_STORE.updates),
       scriptUpdates: Array.isArray(parsed.scriptUpdates) ? parsed.scriptUpdates : structuredClone(DEFAULT_STORE.scriptUpdates),
       rules: Array.isArray(parsed.rules) ? parsed.rules : structuredClone(DEFAULT_STORE.rules),
-      roleRanks: parsed.roleRanks && typeof parsed.roleRanks === 'object' ? parsed.roleRanks : {},
+      roleRanks,
     }
   } catch {
     return structuredClone(DEFAULT_STORE)
