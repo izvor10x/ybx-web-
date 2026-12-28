@@ -32,7 +32,7 @@ function createOAuthState(): string {
 function getRedirectUri(): string {
   const configured = import.meta.env.VITE_DISCORD_REDIRECT_URI?.trim()
   if (configured) return configured
-  return `${window.location.origin}${window.location.pathname}`
+  return `${window.location.origin}/`
 }
 
 function loadStoredSession(): StoredSession | null {
@@ -132,7 +132,7 @@ export function useDiscordAuth() {
   }
 
   function loginWithDiscord(): AuthActionResult | null {
-    const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID?.trim() || '1458896147505741824'
+    const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID?.trim() || '1584968678242525371'
     if (!clientId) {
       return {
         ok: false,
