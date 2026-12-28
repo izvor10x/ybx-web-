@@ -1,7 +1,11 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { ALL_PERMISSIONS, GOD_ROLE_ID, readStore, writeStore } from './store.mjs'
+import { registerApplicationRoutes, rateLimit } from './application-routes.mjs'
+import { applicationChannels } from './application-discord.mjs'
 import {
   getBotStatus,
   getGuildMembers,
@@ -26,23 +30,32 @@ function broadcastEvent(payload) {
   }
 }
 
-app.use(cors({ origin: true, credentials: true }))
-app.use(express.json())
+app.disable('x-powered-by')
+// Set only when deployed behind a known, trusted reverse proxy (never accept arbitrary forwarded IPs).
+if (process.env.TRUST_PROXY === 'loopback') app.set('trust proxy', 'loopback')
+const allowedOrigins = new Set(['http://localhost:5174','http://localhost:5173','http://127.0.0.1:5174','http://127.0.0.1:5173', ...(process.env.ALLOWED_ORIGINS || '').split(',').map(x=>x.trim()).filter(Boolean)])
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowedOrigins.has(origin)), credentials: false }))
+app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');next()})
+app.use('/api', rateLimit({limit:240,windowMs:60000,key:r=>r.ip}))
+app.use(express.json({ limit: '96kb', strict: true }))
 
 // Discord token doğrulama önbelleği (60 sn) — Discord API rate limit koruması
 const tokenCache = new Map()
 
 async function resolveDiscordUser(accessToken) {
-  const cached = tokenCache.get(accessToken)
+  const cacheKey = createHash('sha256').update(accessToken).digest('hex')
+  const cached = tokenCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) {
     return cached.user
   }
   const response = await fetch('https://discord.com/api/users/@me', {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) return null
   const user = await response.json()
-  tokenCache.set(accessToken, { user, expiresAt: Date.now() + 60_000 })
+  if (tokenCache.size >= 2000) tokenCache.delete(tokenCache.keys().next().value)
+  tokenCache.set(cacheKey, { user, expiresAt: Date.now() + 60_000 })
   return user
 }
 
@@ -78,10 +91,14 @@ function computeUserAccess(memberInfo, roleRanks) {
   }
 }
 
-async function requireDiscordAuth(req, res, next) {
+const authRate = rateLimit({ limit: 100, windowMs: 60000, key: r => r.ip })
+function requireDiscordAuth(req, res, next) {
+  return authRate(req, res, () => authenticateDiscord(req, res, next))
+}
+async function authenticateDiscord(req, res, next) {
   const authHeader = req.headers.authorization || ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
-  if (!token) {
+  if (!token || token.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(token)) {
     return res.status(401).json({ error: 'Discord oturumu gerekli.' })
   }
   try {
@@ -185,6 +202,7 @@ app.post('/api/admin/sync-channel', requireDiscordAuth, requirePermission('annou
   if (!channelId) {
     return res.status(400).json({ error: 'Kanal ID zorunludur.' })
   }
+  if (applicationChannels().has(channelId)) return res.status(400).json({error:'Başvuru kanalı duyuru akışına bağlanamaz.'})
   const store = readStore()
   store.updatesChannelId = channelId
   writeStore(store)
@@ -291,6 +309,13 @@ app.put('/api/admin/role-ranks', requireDiscordAuth, requirePermission('users'),
   const validPermissions = Array.isArray(permissions)
     ? permissions.filter((p) => ALL_PERMISSIONS.includes(p))
     : []
+  if (roleId === GOD_ROLE_ID) return res.status(403).json({error:'GOD rolünün yetkileri değiştirilemez.'})
+  const god = req.auth.memberInfo.roleIds.includes(GOD_ROLE_ID)
+  const previousPermissions = store.roleRanks[roleId]?.permissions || []
+  if (!god && [...previousPermissions,...validPermissions].some(p=>['applications','applicationForms','users'].includes(p) || !req.auth.permissions.includes(p))) {
+    return res.status(403).json({error:'Bu hassas yetkileri yalnızca GOD rolü yönetebilir.'})
+  }
+  if (!getGuildRoles().some(role=>role.id===roleId)) return res.status(400).json({error:'Discord rolü bulunamadı.'})
 
   if (validPermissions.length === 0) {
     delete store.roleRanks[roleId]
@@ -304,7 +329,26 @@ app.put('/api/admin/role-ranks', requireDiscordAuth, requirePermission('users'),
   res.json({ ok: true, roleRanks: store.roleRanks })
 })
 
-app.listen(PORT, () => {
+registerApplicationRoutes(app, { requireDiscordAuth, requirePermission })
+
+// Deployment mode: serve the compiled Vue site and API from the same HTTPS origin.
+if (process.env.SERVE_STATIC === '1') {
+  const staticRoot = fileURLToPath(new URL('../../dist/', import.meta.url))
+  app.use(express.static(staticRoot, { index: 'index.html' }))
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next()
+    res.sendFile('index.html', { root: staticRoot })
+  })
+}
+
+app.use((err,_req,res,_next)=>{
+  if (err.type === 'entity.too.large') return res.status(413).json({error:'İstek boyutu çok büyük.'})
+  if (err.type === 'entity.parse.failed') return res.status(400).json({error:'Geçersiz JSON.'})
+  console.error('[API]',err.message)
+  res.status(500).json({error:'Sunucu işlemi tamamlayamadı.'})
+})
+
+app.listen(PORT, process.env.API_HOST || '127.0.0.1', () => {
   console.log(`[Server] Hive York API çalışıyor: http://localhost:${PORT}`)
   startDiscordBot({ onUpdate: broadcastEvent })
 })

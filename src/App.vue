@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getApiBase, useDiscordAuth } from './composables/useDiscordAuth'
+import ApplicationsPage from './components/ApplicationsPage.vue'
+import ApplicationAdmin from './components/ApplicationAdmin.vue'
 
-type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin'
+type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin' | 'applications'
 type UpdatesMode = 'announcements' | 'scripts'
-type AdminTab = 'overview' | 'announcements' | 'scripts' | 'rules' | 'users'
+type AdminTab = 'overview' | 'announcements' | 'scripts' | 'rules' | 'users' | 'applications' | 'applicationForms'
+type UpdateItem = { tag: string; date: string; title: string; body: string; sourceMessageId?: string }
 
 const page = ref<Page>('home')
 const menuOpen = ref(false)
@@ -15,7 +18,29 @@ const snowEnabled = ref(true)
 const isLight = ref(false)
 const updatesMode = ref<UpdatesMode>('announcements')
 const visibleUpdatesCount = ref(12)
-const selectedUpdate = ref<any>(null)
+const selectedUpdate = ref<UpdateItem | null>(null)
+const updateDialog = ref<HTMLDialogElement | null>(null)
+
+watch(selectedUpdate, async (item) => {
+  await nextTick()
+  if (item && selectedUpdate.value && !updateDialog.value?.open) {
+    updateDialog.value?.showModal()
+  }
+})
+
+function closeUpdate() {
+  updateDialog.value?.close()
+  selectedUpdate.value = null
+}
+
+function updateTitle(item: UpdateItem): string {
+  // Older one-line Discord imports retained the original title as their body.
+  const original = item.body.trim()
+  const prefix = item.title.endsWith('...') ? item.title.slice(0, -3) : ''
+  return prefix && original.startsWith(prefix) && !original.includes('\n') && original.length > item.title.length
+    ? original
+    : item.title
+}
 const serverIp = 'connect.hiveyork.com'
 
 const {
@@ -48,6 +73,8 @@ const permissionLabels: { key: AdminTab; label: string }[] = [
   { key: 'announcements', label: 'Duyurular' },
   { key: 'scripts', label: 'Scriptler' },
   { key: 'rules', label: 'Kurallar' },
+  { key: 'applications', label: 'Başvurular' },
+  { key: 'applicationForms', label: 'Başvuru Formları' },
   { key: 'users', label: 'Roller & Üyeler' },
 ]
 
@@ -67,6 +94,7 @@ function triggerToast(message: string) {
 
 const pageTitle = computed(() => ({
   home: 'Hikayen burada başlar.',
+  applications: 'Hive York başvuruları.',
   updates: 'Şehirde neler oluyor?',
   rules: 'Sokağın bir kuralı var.',
   promos: 'Şehri daha yakından tanı.',
@@ -290,6 +318,10 @@ function navigate(next: Page) {
 }
 function toggleTheme() { isLight.value = !isLight.value }
 async function copyIp() { try { await navigator.clipboard.writeText(serverIp) } catch { /* unavailable */ }; showCopy.value = true; window.setTimeout(() => showCopy.value = false, 1800) }
+function handleApplicationLogin() {
+  sessionStorage.setItem('hive_york_return_page', 'applications')
+  handleDiscordLogin()
+}
 function handleDiscordLogin() {
   const result = loginWithDiscord()
   if (result) triggerToast(result.message)
@@ -320,19 +352,22 @@ onMounted(async () => {
   const result = await handleOAuthCallback()
   if (!result) return
   triggerToast(result.message)
-  if (result.loggedInNow) page.value = 'profile'
+  if (result.loggedInNow) {
+    page.value = sessionStorage.getItem('hive_york_return_page') === 'applications' ? 'applications' : 'profile'
+    sessionStorage.removeItem('hive_york_return_page')
+  }
 })
 
 onUnmounted(() => {
   eventSource?.close()
 })
 
-const updates = ref([
+const updates = ref<UpdateItem[]>([
   { tag: 'SEZON 01', date: '12.08.24', title: 'Şehir yeniden açılıyor.', body: 'Yeni sezonla birlikte New York sokakları sıfırdan nefes alıyor. Karakterini seç, ilk izini bırak.' },
   { tag: 'DUYURU', date: '08.08.24', title: 'Whitelist başvuruları başladı.', body: 'Hive York evreninin bir parçası olmak için başvuru formunu doldur. Detaylar Discord’da.' },
   { tag: 'GÜNCELLEME', date: '02.08.24', title: 'Yeni meslekler, yeni rotalar.', body: 'Şehrin görünmeyen ekonomisi büyüyor. Her kararının bir bedeli, her rotanın bir hikâyesi var.' },
 ])
-const scriptUpdates = ref([
+const scriptUpdates = ref<UpdateItem[]>([
   { tag: 'SCRIPT 1.4.0', date: '14.08.24', title: 'Şehir ekonomisi yenilendi.', body: 'Meslek gelirleri, işletme giderleri ve şehir içi para akışı daha dengeli bir sisteme taşındı.' },
   { tag: 'SCRIPT 1.3.2', date: '10.08.24', title: 'Yeni envanter sistemi.', body: 'Eşyalarını daha hızlı yönet, ağırlık limitlerini takip et ve sahnede daha akıcı hareket et.' },
   { tag: 'SCRIPT 1.3.0', date: '04.08.24', title: 'Acil servis çağrıları.', body: 'Polis, EMS ve itfaiye ekipleri için yeni çağrı akışı ile şehirdeki olaylar artık daha canlı.' },
@@ -358,11 +393,11 @@ const activeRule = ref(0)
     <div class="grain" />
     <header class="relative z-20 border-b border-white/15 bg-ink/90 backdrop-blur-md">
       <div class="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 md:px-10">
-        <div class="mobile-left-cluster"><button class="mobile-menu-trigger md:hidden" @click="menuOpen = !menuOpen" aria-label="Menüyü aç">☰</button><button class="group flex items-center gap-3" @click="navigate('home')" aria-label="Hive York ana sayfa"><img src="/hive-york-logo.png" alt="Hive York Logo" class="h-10 w-10 object-contain transition-transform group-hover:-rotate-6" /><span class="display text-3xl leading-none tracking-tight">HIVE <i class="font-sans text-xs font-semibold not-italic tracking-[.28em] text-acid">YORK</i></span></button><button class="mobile-store md:hidden" @click="navigate('promos')"><span>▣</span> Mağaza</button></div>
-        <nav class="hidden items-center gap-7 text-[10px] font-bold uppercase tracking-[.18em] md:flex"><button :class="page === 'home' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('home')">Ana Sayfa</button><button :class="page === 'updates' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('updates')">Güncellemeler</button><button :class="page === 'promos' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('promos')">Tanıtım</button><button :class="page === 'rules' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('rules')">Kurallar</button><button v-if="canAccessAdmin" :class="page === 'admin' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('admin')">Admin</button></nav>
+        <div class="mobile-left-cluster"><button class="mobile-menu-trigger lg:hidden" @click="menuOpen = !menuOpen" aria-label="Menüyü aç">☰</button><button class="group flex items-center gap-3" @click="navigate('home')" aria-label="Hive York ana sayfa"><img src="/hive-york-logo.png" alt="Hive York Logo" class="h-10 w-10 object-contain transition-transform group-hover:-rotate-6" /><span class="display text-3xl leading-none tracking-tight">HIVE <i class="font-sans text-xs font-semibold not-italic tracking-[.28em] text-acid">YORK</i></span></button><button class="mobile-store lg:hidden" @click="navigate('promos')"><span>▣</span> Mağaza</button></div>
+        <nav class="hidden items-center gap-7 text-[10px] font-bold uppercase tracking-[.18em] lg:flex"><button :class="page === 'home' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('home')">Ana Sayfa</button><button :class="page === 'updates' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('updates')">Güncellemeler</button><button :class="page === 'promos' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('promos')">Tanıtım</button><button :class="page === 'rules' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('rules')">Kurallar</button><button :class="page === 'applications' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('applications')">Başvuru</button><button v-if="canAccessAdmin" :class="page === 'admin' ? 'text-acid' : 'text-paper/70 hover:text-paper'" @click="navigate('admin')">Admin</button></nav>
         <div class="flex items-center gap-2"><button class="grid h-10 w-10 place-items-center border border-white/20 text-sm hover:border-acid hover:text-acid" :title="isLight ? 'Koyu moda geç' : 'Açık moda geç'" @click="toggleTheme">{{ isLight ? '☾' : '☼' }}</button><button class="grid h-10 w-10 place-items-center border text-base hover:border-acid hover:text-acid" :class="snowEnabled ? 'border-acid text-acid' : 'border-white/20 text-paper/40'" :aria-label="snowEnabled ? 'Kar yağışını kapat' : 'Kar yağışını aç'" @click="snowEnabled = !snowEnabled">✦</button><button class="hidden border border-acid/70 px-4 py-3 text-[10px] font-bold uppercase tracking-[.16em] text-acid transition hover:bg-acid hover:text-ink sm:block" @click="isLoggedIn ? navigate('profile') : handleDiscordLogin()">{{ isLoggedIn ? 'Profil ↗' : 'Discord ile giriş' }}</button></div>
       </div>
-      <Transition name="mobile-menu"><div v-if="menuOpen" class="mobile-menu-backdrop md:hidden"><div class="mobile-menu-panel"><div class="mobile-menu-head"><div><p class="mobile-menu-kicker">HIVE YORK / NAVIGATION</p><p class="mobile-menu-title">Şehri keşfet.</p></div><button class="mobile-menu-close" aria-label="Menüyü kapat" @click="menuOpen = false">×</button></div><div class="mobile-menu-grid"><button class="mobile-nav-card" :class="{ active: page === 'home' }" @click="navigate('home')"><span>01</span><strong>Ana Sayfa</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'updates' }" @click="navigate('updates')"><span>02</span><strong>Güncellemeler</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'promos' }" @click="navigate('promos')"><span>03</span><strong>Tanıtım</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'rules' }" @click="navigate('rules')"><span>04</span><strong>Kurallar</strong><em>↗</em></button><button v-if="isLoggedIn" class="mobile-nav-card" :class="{ active: page === 'profile' }" @click="navigate('profile')"><span>05</span><strong>Profil</strong><em>↗</em></button><button v-if="canAccessAdmin" class="mobile-nav-card" :class="{ active: page === 'admin' }" @click="navigate('admin')"><span>06</span><strong>Admin</strong><em>↗</em></button></div><div class="mobile-menu-footer"><span>{{ isLoggedIn ? 'DISCORD BAĞLI' : 'HENÜZ GİRİŞ YAPILMADI' }}</span><button @click="isLoggedIn ? navigate('profile') : handleDiscordLogin()">{{ isLoggedIn ? 'Profilime git' : 'Discord ile giriş yap' }} <b>↗</b></button></div></div></div></Transition>
+      <Transition name="mobile-menu"><div v-if="menuOpen" class="mobile-menu-backdrop lg:hidden"><div class="mobile-menu-panel"><div class="mobile-menu-head"><div><p class="mobile-menu-kicker">HIVE YORK / NAVIGATION</p><p class="mobile-menu-title">Şehri keşfet.</p></div><button class="mobile-menu-close" aria-label="Menüyü kapat" @click="menuOpen = false">×</button></div><div class="mobile-menu-grid"><button class="mobile-nav-card" :class="{ active: page === 'home' }" @click="navigate('home')"><span>01</span><strong>Ana Sayfa</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'updates' }" @click="navigate('updates')"><span>02</span><strong>Güncellemeler</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'promos' }" @click="navigate('promos')"><span>03</span><strong>Tanıtım</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'rules' }" @click="navigate('rules')"><span>04</span><strong>Kurallar</strong><em>↗</em></button><button class="mobile-nav-card" :class="{ active: page === 'applications' }" @click="navigate('applications')"><span>05</span><strong>Başvuru</strong><em>↗</em></button><button v-if="isLoggedIn" class="mobile-nav-card" :class="{ active: page === 'profile' }" @click="navigate('profile')"><span>05</span><strong>Profil</strong><em>↗</em></button><button v-if="canAccessAdmin" class="mobile-nav-card" :class="{ active: page === 'admin' }" @click="navigate('admin')"><span>06</span><strong>Admin</strong><em>↗</em></button></div><div class="mobile-menu-footer"><span>{{ isLoggedIn ? 'DISCORD BAĞLI' : 'HENÜZ GİRİŞ YAPILMADI' }}</span><button @click="isLoggedIn ? navigate('profile') : handleDiscordLogin()">{{ isLoggedIn ? 'Profilime git' : 'Discord ile giriş yap' }} <b>↗</b></button></div></div></div></Transition>
     </header>
 
     <main><Transition name="page" mode="out-in">
@@ -370,7 +405,8 @@ const activeRule = ref(0)
 
       <section v-else key="subpage" class="subpage-dark relative min-h-screen bg-ink text-paper"><div class="absolute inset-x-0 top-0 h-2 bg-acid" /><div class="mx-auto max-w-[1440px] px-5 pb-24 pt-24 md:px-10 md:pt-32 page-shell"><div class="mb-14 flex items-end justify-between border-b-2 border-ink pb-8"><div><p class="mb-4 text-[10px] font-bold uppercase tracking-[.3em] text-black/50">HIVE YORK / NEW YORK / 2024</p><h1 class="display text-[clamp(3.4rem,8vw,7rem)] leading-[.82]">{{ pageTitle }}</h1></div><span class="hidden text-7xl font-black text-ink/10 md:block">0{{ page === 'updates' ? 2 : page === 'rules' ? 3 : page === 'promos' ? 4 : page === 'profile' ? 5 : 6 }}</span></div>
 
-        <div v-if="page === 'updates'">
+        <ApplicationsPage v-if="page === 'applications'" :token="accessToken" @login="handleApplicationLogin" />
+        <div v-else-if="page === 'updates'">
           <div class="mb-8 flex flex-wrap items-center justify-between gap-4 border-y border-ink/20 py-3">
             <div class="flex flex-wrap items-center gap-2">
               <span class="mr-4 text-[10px] font-black uppercase tracking-[.2em] text-ink/45">GÜNCEL AKIŞ</span>
@@ -378,42 +414,32 @@ const activeRule = ref(0)
               <button class="px-4 py-2 text-[10px] font-black uppercase tracking-[.16em]" :class="updatesMode === 'scripts' ? 'bg-acid text-ink' : 'text-ink/45 hover:text-ink'" @click="updatesMode = 'scripts'; visibleUpdatesCount = 12">Script güncellemeleri ({{ scriptUpdates.length }})</button>
             </div>
           </div>
-          <TransitionGroup name="cards" tag="div" class="grid gap-4 lg:grid-cols-3">
-            <article v-for="(item, i) in (updatesMode === 'announcements' ? updates : scriptUpdates).slice(0, visibleUpdatesCount)" :key="`${updatesMode}-${item.sourceMessageId || item.title}-${i}`" class="group flex h-[340px] cursor-pointer flex-col justify-between border border-ink/20 p-6 transition duration-300 hover:-translate-y-1.5 hover:border-acid hover:bg-ink hover:text-paper" @click="selectedUpdate = item">
-              <div class="flex justify-between text-[10px] font-bold uppercase tracking-[.2em] text-black/50 group-hover:text-acid">
-                <span>{{ item.tag }}</span>
-                <span>{{ item.date }}</span>
-              </div>
-              <div class="my-auto py-3">
-                <div class="mb-3 text-3xl font-black text-acid/85">{{ String(i + 1).padStart(2, '0') }}</div>
-                <h2 class="display line-clamp-2 text-3xl leading-[.92]">{{ item.title }}</h2>
-                <p class="mt-3 line-clamp-4 whitespace-pre-line text-sm leading-6 text-black/60 group-hover:text-paper/70">{{ item.body }}</p>
-              </div>
-              <div class="flex items-center justify-between border-t border-ink/10 pt-3 text-[10px] font-black uppercase tracking-[.18em] text-ink/45 group-hover:border-white/15 group-hover:text-acid">
-                <span>Detayı oku</span>
-                <span>↗</span>
-              </div>
+          <div class="updates-grid">
+            <article v-for="(item, i) in (updatesMode === 'announcements' ? updates : scriptUpdates).slice(0, visibleUpdatesCount)" :key="`${updatesMode}-${item.sourceMessageId || item.title}-${i}`" class="update-card">
+              <div class="update-meta"><span>{{ item.tag }}</span><time>{{ item.date }}</time></div>
+              <span class="update-number">{{ String(i + 1).padStart(2, '0') }}</span>
+              <h2 class="display update-title">{{ updateTitle(item) }}</h2>
+              <p class="update-preview">{{ item.body }}</p>
+              <button type="button" class="update-footer" :aria-label="`${updateTitle(item)} — Detayı oku`" @click="selectedUpdate = item"><span>Detayı oku</span><span aria-hidden="true">↗</span></button>
             </article>
-          </TransitionGroup>
+          </div>
           <div v-if="(updatesMode === 'announcements' ? updates : scriptUpdates).length > visibleUpdatesCount" class="mt-8 flex justify-center">
             <button class="border border-acid px-7 py-3.5 text-xs font-black uppercase tracking-[.18em] text-acid hover:bg-acid hover:text-ink" @click="visibleUpdatesCount += 12">
               Daha fazla yükle ({{ (updatesMode === 'announcements' ? updates : scriptUpdates).length - visibleUpdatesCount }} kaldı)
             </button>
           </div>
-          <div v-if="selectedUpdate" class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" @click.self="selectedUpdate = null">
-            <div class="max-h-[85vh] w-full max-w-2xl overflow-y-auto border border-acid bg-ink p-6 text-paper shadow-2xl md:p-8">
-              <div class="flex items-center justify-between border-b border-white/15 pb-4">
-                <div class="flex items-center gap-3 text-[10px] font-black uppercase tracking-[.2em] text-acid">
-                  <span>{{ selectedUpdate.tag }}</span>
-                  <span class="text-paper/40">·</span>
-                  <span class="text-paper/60">{{ selectedUpdate.date }}</span>
-                </div>
-                <button class="grid h-8 w-8 place-items-center border border-white/20 text-lg hover:border-acid hover:text-acid" @click="selectedUpdate = null">×</button>
+          <dialog v-if="selectedUpdate" ref="updateDialog" class="update-dialog" aria-labelledby="update-dialog-title" @close="selectedUpdate = null" @click.self="closeUpdate">
+            <div class="update-dialog-panel">
+              <div class="update-dialog-header">
+                <div class="update-meta"><span>{{ selectedUpdate.tag }}</span><time>{{ selectedUpdate.date }}</time></div>
+                <button type="button" class="update-dialog-close" aria-label="Kapat" autofocus @click="closeUpdate">×</button>
               </div>
-              <h2 class="display mt-6 text-4xl leading-[.92] text-paper md:text-5xl">{{ selectedUpdate.title }}</h2>
-              <p class="mt-6 whitespace-pre-line text-sm leading-7 text-paper/80">{{ selectedUpdate.body }}</p>
+              <div class="update-dialog-content">
+                <h2 id="update-dialog-title" class="display update-dialog-title">{{ updateTitle(selectedUpdate) }}</h2>
+                <p class="update-dialog-body">{{ selectedUpdate.body }}</p>
+              </div>
             </div>
-          </div>
+          </dialog>
         </div>
 
         <div v-else-if="page === 'rules'" class="grid gap-12 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-24"><aside class="lg:sticky lg:top-10 lg:self-start"><p class="mb-6 max-w-[220px] text-sm leading-6 text-ink/60">Hive York’ta herkes aynı şehrin hikâyesini yazıyor. Aşağıdaki ilkeler bu hikâyeyi birlikte iyi tutmak için var.</p><div class="mb-8 h-px w-16 bg-acid" /><p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">İÇERİK</p><nav class="mt-5 grid gap-3"><button v-for="(rule, index) in rules" :key="rule.no" class="flex items-center gap-3 text-left text-[11px] font-bold uppercase tracking-[.12em]" :class="activeRule === index ? 'text-ink' : 'text-ink/35 hover:text-ink/70'" @click="activeRule = index"><span class="font-mono text-acid">{{ rule.no }}</span>{{ rule.category }}</button></nav></aside><div class="border-t-2 border-ink"><article v-for="(rule, index) in rules" :key="rule.no" class="border-b border-ink/20" :class="activeRule === index ? 'pb-8' : ''"><button class="flex w-full items-center justify-between gap-6 py-6 text-left" @click="activeRule = activeRule === index ? -1 : index"><div class="flex items-center gap-5 md:gap-10"><span class="font-mono text-xs font-bold text-acid">{{ rule.no }}</span><div><p class="mb-2 text-[9px] font-black uppercase tracking-[.25em] text-ink/40">{{ rule.category }}</p><h2 class="display text-[clamp(1.9rem,4vw,3.5rem)] leading-[.85]">{{ rule.title }}</h2></div></div><span class="grid h-9 w-9 shrink-0 place-items-center border border-ink/20 text-xl transition duration-300" :class="activeRule === index ? 'rotate-45 bg-acid border-acid' : ''">+</span></button><div class="accordion-content" :class="{ 'is-open': activeRule === index }"><div class="overflow-hidden"><div class="grid gap-8 pl-10 md:grid-cols-[minmax(0,1fr)_minmax(260px,340px)] md:pl-[76px]"><p class="max-w-xl text-sm leading-7 text-ink/65">{{ rule.body }}</p><ul class="grid gap-3 text-xs font-medium leading-5 text-ink/70"><li v-for="point in rule.points" :key="point" class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-acid" />{{ point }}</li></ul></div></div></div></article></div></div>
@@ -469,6 +495,7 @@ const activeRule = ref(0)
               </div>
             </div>
 
+            <ApplicationAdmin v-else-if="(adminTab === 'applications' || adminTab === 'applicationForms') && accessToken" :token="accessToken" :mode="adminTab === 'applications' ? 'reviews' : 'forms'" :current-user-id="discordUser?.id" />
             <div v-else-if="adminTab === 'announcements'" class="grid gap-5">
               <div class="border border-ink/20 p-6 md:p-8">
                 <p class="text-[10px] font-black uppercase tracking-[.2em] text-ink/45">DISCORD GÜNCELLEME KANALI OTOMASYONU</p>
