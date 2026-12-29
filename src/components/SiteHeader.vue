@@ -1,5 +1,5 @@
 <script lang="ts">
-export type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin' | 'applications'
+export type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin' | 'applications' | 'media'
 </script>
 
 <script setup lang="ts">
@@ -9,6 +9,7 @@ const props = defineProps<{
   page: Page
   isLoggedIn: boolean
   canAccessAdmin: boolean
+  canAccessMedia: boolean
   isLight: boolean
   snowEnabled: boolean
 }>()
@@ -27,8 +28,8 @@ const links: { page: Page; label: string }[] = [
   { page: 'applications', label: 'Başvuru' },
 ]
 const navigation = computed(() => props.canAccessAdmin
-  ? [...links, { page: 'admin' as const, label: 'Admin' }]
-  : links)
+  ? [...links, ...(props.canAccessMedia ? [{ page: 'media' as const, label: 'Arşiv' }] : []), { page: 'admin' as const, label: 'Admin' }]
+  : (props.canAccessMedia ? [...links, { page: 'media' as const, label: 'Arşiv' }] : links))
 const drawer = ref<HTMLDialogElement | null>(null)
 const expanded = ref(false)
 const desktop = window.matchMedia('(min-width: 64rem)')

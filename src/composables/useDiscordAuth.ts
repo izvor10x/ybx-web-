@@ -61,6 +61,7 @@ export interface ServerAccess {
   rankName: string
   permissions: string[]
   canAccessAdmin: boolean
+  serverAccessGranted?: boolean
   member: {
     inGuild: boolean
     isOwner: boolean
@@ -115,6 +116,7 @@ export function useDiscordAuth() {
         rankName: data.rankName,
         permissions: data.permissions || [],
         canAccessAdmin: Boolean(data.canAccessAdmin),
+        serverAccessGranted: Boolean(data.serverAccessGranted),
         member: data.member,
         bot: data.bot,
       }

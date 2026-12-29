@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { ALL_PERMISSIONS, GOD_ROLE_ID, readStore, writeStore } from './store.mjs'
 import { registerApplicationRoutes, rateLimit } from './application-routes.mjs'
 import { applicationChannels } from './application-discord.mjs'
+import { createReadStream } from 'node:fs'
+import { getMedia, hasServerAccess, listMedia, mediaCanRead, parseUpload, removeMedia } from './media.mjs'
+import { readSnapshot, saveSnapshot, verifyBridgeRequest } from './fivem-bridge.mjs'
 import {
   getBotStatus,
   getGuildMembers,
@@ -37,7 +40,7 @@ const allowedOrigins = new Set(['http://localhost:5174','http://localhost:5173',
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowedOrigins.has(origin)), credentials: false }))
 app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');next()})
 app.use('/api', rateLimit({limit:240,windowMs:60000,key:r=>r.ip}))
-app.use(express.json({ limit: '96kb', strict: true }))
+app.use(express.json({ limit: '96kb', strict: true, verify: (req, _res, buffer) => { req.rawBody = Buffer.from(buffer) } }))
 
 // Discord token doğrulama önbelleği (60 sn) — Discord API rate limit koruması
 const tokenCache = new Map()
@@ -126,9 +129,23 @@ function requirePermission(permission) {
   }
 }
 
+function requireServerAccess(req, res, next) {
+  if (!hasServerAccess(req.auth)) return res.status(403).json({ error: 'Bu alan yalnızca sunucuya giriş hakkı olan üyeler içindir.' })
+  next()
+}
+
 // --- Public routes ---
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, bot: getBotStatus() })
+})
+
+app.get('/api/server/snapshot', (_req, res) => {
+  const snapshot = readSnapshot()
+  res.json({ updatedAt: snapshot.updatedAt, online: snapshot.online })
+})
+app.post('/api/integrations/fivem/snapshot', (req, res) => {
+  if (!verifyBridgeRequest(req)) return res.status(401).json({ error: 'Geçersiz FiveM köprü imzası.' })
+  res.json({ ok: true, snapshot: saveSnapshot(req.body) })
 })
 
 app.get('/api/content', (_req, res) => {
@@ -159,7 +176,40 @@ app.get('/api/me/permissions', requireDiscordAuth, (req, res) => {
     permissions: req.auth.permissions,
     canAccessAdmin: req.auth.canAccessAdmin,
     bot: getBotStatus(),
+    serverAccessGranted: hasServerAccess(req.auth),
   })
+})
+
+// --- Private media vault ---
+app.get('/api/media/public', (req, res) => {
+  res.json({ items: listMedia(null, { category: String(req.query.category || '') }).filter(item => item.visibility === 'public') })
+})
+app.get('/api/media/public/:id/content', (req, res) => {
+  const item = getMedia(req.params.id)
+  if (!item || item.visibility !== 'public') return res.status(404).end()
+  res.setHeader('Content-Type', item.contentType)
+  res.setHeader('Content-Disposition', `${item.contentType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${item.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  createReadStream(new URL(`../data/media/${item.storageName}`, import.meta.url)).on('error', () => res.status(404).end()).pipe(res)
+})
+app.get('/api/media', requireDiscordAuth, requireServerAccess, (req, res) => {
+  res.json({ items: listMedia(req.auth, { category: String(req.query.category || ''), mine: req.query.mine === '1' }) })
+})
+app.post('/api/media', requireDiscordAuth, requireServerAccess, async (req, res) => {
+  try { res.status(201).json({ item: await parseUpload(req, req.auth) }) }
+  catch (err) { res.status(400).json({ error: err.message || 'Dosya yüklenemedi.' }) }
+})
+app.get('/api/media/:id/content', requireDiscordAuth, requireServerAccess, (req, res) => {
+  const item = getMedia(req.params.id)
+  if (!item || !mediaCanRead(item, req.auth)) return res.status(404).end()
+  res.setHeader('Content-Type', item.contentType)
+  res.setHeader('Content-Disposition', `${item.contentType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${item.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  createReadStream(new URL(`../data/media/${item.storageName}`, import.meta.url)).on('error', () => res.status(404).end()).pipe(res)
+})
+app.delete('/api/media/:id', requireDiscordAuth, requireServerAccess, (req, res) => {
+  if (!removeMedia(req.params.id, req.auth)) return res.status(404).json({ error: 'Dosya bulunamadı veya silme yetkin yok.' })
+  res.json({ ok: true })
 })
 
 // --- Admin routes (role-gated) ---
