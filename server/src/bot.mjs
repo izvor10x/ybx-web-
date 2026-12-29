@@ -35,6 +35,8 @@ function cleanDiscordText(text) {
 
 export function messageToUpdateItem(msg) {
   const embed = msg.embeds?.[0]
+  const attachment = msg.attachments?.find((item) => item.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(item.url || ''))
+  const imageUrl = attachment?.url || embed?.image?.url || embed?.thumbnail?.url || ''
   const rawText = cleanDiscordText(msg.content) || cleanDiscordText(embed?.description)
   const embedTitle = cleanDiscordText(embed?.title)
 
@@ -57,6 +59,7 @@ export function messageToUpdateItem(msg) {
     date: formatDiscordDate(msg.createdAt),
     title,
     body,
+    ...(imageUrl ? { imageUrl } : {}),
     createdTimestamp: msg.createdTimestamp || Date.now(),
   }
 }
@@ -103,6 +106,10 @@ export async function syncUpdatesChannelHistory(channelId = getConfiguredUpdates
           const prefix = existing.title?.endsWith('...') ? existing.title.slice(0, -3) : ''
           if (prefix && item.title.startsWith(prefix) && item.title.length > existing.title.length) {
             existing.title = item.title
+            restoredTitles++
+          }
+          if (item.imageUrl && !existing.imageUrl) {
+            existing.imageUrl = item.imageUrl
             restoredTitles++
           }
           continue

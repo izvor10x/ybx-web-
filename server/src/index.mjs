@@ -179,7 +179,7 @@ app.get('/api/admin/overview', requireDiscordAuth, requirePermission('overview')
 })
 
 app.post('/api/admin/announcements', requireDiscordAuth, requirePermission('announcements'), (req, res) => {
-  const { tag, date, title, body } = req.body || {}
+  const { tag, date, title, body, imageUrl } = req.body || {}
   if (!title?.trim() || !body?.trim()) {
     return res.status(400).json({ error: 'Başlık ve içerik zorunludur.' })
   }
@@ -190,6 +190,7 @@ app.post('/api/admin/announcements', requireDiscordAuth, requirePermission('anno
     date: (date || today).trim(),
     title: title.trim(),
     body: body.trim(),
+    ...(typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl.trim()) ? { imageUrl: imageUrl.trim() } : {}),
   }
   store.updates.unshift(item)
   writeStore(store)

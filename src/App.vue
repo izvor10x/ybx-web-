@@ -7,7 +7,7 @@ import ApplicationAdmin from './components/ApplicationAdmin.vue'
 import SiteHeader, { type Page } from './components/SiteHeader.vue'
 type UpdatesMode = 'announcements' | 'scripts'
 type AdminTab = 'overview' | 'announcements' | 'scripts' | 'rules' | 'users' | 'applications' | 'applicationForms'
-type UpdateItem = { tag: string; date: string; title: string; body: string; sourceMessageId?: string }
+type UpdateItem = { tag: string; date: string; title: string; body: string; imageUrl?: string; sourceMessageId?: string }
 
 const page = ref<Page>('home')
 const showCopy = ref(false)
@@ -62,7 +62,7 @@ const discordRoles = ref<any[]>([])
 const discordMembers = ref<any[]>([])
 const roleRankDrafts = ref<Record<string, { rankName: string; permissions: string[] }>>({})
 const adminLoading = ref(false)
-const newAnnouncement = ref({ tag: 'DUYURU', title: '', body: '' })
+const newAnnouncement = ref({ tag: 'DUYURU', title: '', body: '', imageUrl: '' })
 const syncChannelId = ref('')
 const newScript = ref({ tag: 'SCRIPT 1.4.1', title: '', body: '' })
 const newRule = ref({ category: '', title: '', body: '', pointsText: '' })
@@ -211,7 +211,7 @@ async function createAnnouncement() {
   if (res.ok) {
     const data = await res.json()
     updates.value = data.updates
-    newAnnouncement.value = { tag: 'DUYURU', title: '', body: '' }
+    newAnnouncement.value = { tag: 'DUYURU', title: '', body: '', imageUrl: '' }
     triggerToast('Duyuru yayınlandı.')
   } else {
     const err = await res.json().catch(() => ({}))
@@ -409,6 +409,7 @@ const activeRule = ref(0)
           <div class="updates-grid">
             <article v-for="(item, i) in (updatesMode === 'announcements' ? updates : scriptUpdates).slice(0, visibleUpdatesCount)" :key="`${updatesMode}-${item.sourceMessageId || item.title}-${i}`" class="update-card">
               <div class="update-meta"><span>{{ item.tag }}</span><time>{{ item.date }}</time></div>
+              <img v-if="item.imageUrl" :src="item.imageUrl" :alt="updateTitle(item)" class="update-card-image" loading="lazy" />
               <span class="update-number">{{ String(i + 1).padStart(2, '0') }}</span>
               <h2 class="display update-title">{{ updateTitle(item) }}</h2>
               <p class="update-preview">{{ item.body }}</p>
@@ -427,6 +428,7 @@ const activeRule = ref(0)
                 <button type="button" class="update-dialog-close" aria-label="Kapat" autofocus @click="closeUpdate">×</button>
               </div>
               <div class="update-dialog-content">
+                <img v-if="selectedUpdate.imageUrl" :src="selectedUpdate.imageUrl" :alt="updateTitle(selectedUpdate)" class="update-dialog-image" />
                 <h2 id="update-dialog-title" class="display update-dialog-title">{{ updateTitle(selectedUpdate) }}</h2>
                 <p class="update-dialog-body">{{ selectedUpdate.body }}</p>
               </div>
@@ -504,6 +506,7 @@ const activeRule = ref(0)
                   <input v-model="newAnnouncement.title" placeholder="Başlık" class="border border-ink/20 bg-transparent px-4 py-3 text-xs outline-none focus:border-acid" />
                 </div>
                 <textarea v-model="newAnnouncement.body" rows="3" placeholder="Duyuru içeriği..." class="mt-3 w-full border border-ink/20 bg-transparent px-4 py-3 text-xs outline-none focus:border-acid" />
+                <input v-model="newAnnouncement.imageUrl" type="url" placeholder="Görsel URL (opsiyonel)" class="mt-3 w-full border border-ink/20 bg-transparent px-4 py-3 text-xs outline-none focus:border-acid" />
                 <button class="mt-3 bg-acid px-6 py-3 text-[10px] font-black uppercase tracking-[.16em] text-ink hover:bg-paper" @click="createAnnouncement">Duyuruyu Yayınla</button>
               </div>
               <div class="border border-ink/20 p-6">
