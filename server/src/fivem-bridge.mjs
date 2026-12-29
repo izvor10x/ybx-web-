@@ -26,7 +26,7 @@ export function saveSnapshot(payload) {
     updatedAt: new Date().toISOString(), online: Number.isInteger(payload?.online) ? Math.max(0, payload.online) : 0,
     players: Array.isArray(payload?.players) ? payload.players.slice(0, 1000).map(player => ({
       citizenid: String(player.citizenid || '').slice(0, 32), name: String(player.name || '').slice(0, 120), playtimeMinutes: Math.max(0, Number(player.playtimeMinutes) || 0),
-      character: player.character && typeof player.character === 'object' ? { firstName: String(player.character.firstName || '').slice(0, 60), lastName: String(player.character.lastName || '').slice(0, 60), story: String(player.character.story || '').slice(0, 3000), avatarUrl: /^https:\/\//i.test(String(player.character.avatarUrl || '')) ? String(player.character.avatarUrl) : '' } : null,
+      character: player.character && typeof player.character === 'object' ? { firstName: String(player.character.firstName || '').slice(0, 60), lastName: String(player.character.lastName || '').slice(0, 60), story: String(player.character.story || '').slice(0, 3000), avatarUrl: /^https:\/\//i.test(String(player.character.avatarUrl || '')) ? String(player.character.avatarUrl) : '', approved: player.character.approved === true } : null,
     })) : [],
   }
   fs.mkdirSync(path.dirname(snapshotPath), { recursive: true }); fs.writeFileSync(snapshotPath, JSON.stringify(clean, null, 2), 'utf8'); return clean

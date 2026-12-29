@@ -143,6 +143,15 @@ app.get('/api/server/snapshot', (_req, res) => {
   const snapshot = readSnapshot()
   res.json({ updatedAt: snapshot.updatedAt, online: snapshot.online })
 })
+app.get('/api/characters', (_req, res) => {
+  const snapshot = readSnapshot()
+  const characters = (snapshot.players || []).filter(player => player.character?.approved).map(player => ({
+    name: [player.character.firstName, player.character.lastName].filter(Boolean).join(' ') || 'İsimsiz karakter',
+    story: player.character.story || '',
+    avatarUrl: player.character.avatarUrl || '',
+  }))
+  res.json({ characters })
+})
 app.post('/api/integrations/fivem/snapshot', (req, res) => {
   if (!verifyBridgeRequest(req)) return res.status(401).json({ error: 'Geçersiz FiveM köprü imzası.' })
   res.json({ ok: true, snapshot: saveSnapshot(req.body) })
