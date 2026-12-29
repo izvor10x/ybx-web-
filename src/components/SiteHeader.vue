@@ -55,8 +55,7 @@ onUnmounted(() => desktop.removeEventListener('change', closeOnDesktop))
   <header class="site-header">
     <div class="header-inner">
       <button class="site-brand" aria-label="Hive York ana sayfa" @click="navigate('home')">
-        <img src="/hive-york-mark.svg" alt="" width="36" height="36">
-        <span>HIVE <b>YORK</b></span>
+        <img src="/hive-york-logo.png" alt="Hive York" width="44" height="44">
       </button>
       <nav class="desktop-nav" aria-label="Ana menü">
         <button v-for="item in navigation" :key="item.page" :aria-current="page === item.page ? 'page' : undefined" @click="navigate(item.page)">{{ item.label }}</button>
