@@ -27,6 +27,7 @@ export function registerApplicationRoutes(app,{requireDiscordAuth,requirePermiss
   app.get('/api/applications/:id',...auth,handle((req,res)=>{const a=store.lookup(req.params.id.toUpperCase(),req.auth.user.id);if(!a)throw new AppError(404,'Başvuru bulunamadı.');res.json(a)}))
   app.get('/api/admin/applications',...review,handle((req,res)=>res.json(store.list(req.query))))
   app.post('/api/admin/applications/purge-user',...review,handle((req,res)=>res.json(store.purgeUser(req.body?.userId,{retryAfterHours:req.body?.retryAfterHours,reason:req.body?.reason}))))
+  app.post('/api/admin/applications/clear-cooldown',...review,handle((req,res)=>res.json(store.clearCooldown(req.body?.userId))))
   app.get('/api/admin/applications/:id',...review,handle((req,res)=>{const a=store.get(req.params.id);if(!a)throw new AppError(404,'Başvuru bulunamadı.');res.json(store.detail(req.params.id,actor(req.auth))) }))
   app.delete('/api/admin/applications/:id',...review,handle((req,res)=>res.json(store.remove(req.params.id,{retryAfterHours:req.body?.retryAfterHours,reason:req.body?.reason}))))
   app.post('/api/admin/applications/:id/decision',...review,handle((req,res)=>{const a=store.decide(req.params.id,req.body?.decision,req.body?.reason,actor(req.auth));res.json({application:a,delivery:'queued'})}))
