@@ -57,6 +57,9 @@ const {
   logoutFromDiscord,
 } = useDiscordAuth()
 
+const mediaAccessRoleIds = new Set(['1509592606689067090', '1509592605036515420', '1509592760066506833'])
+const canAccessMedia = computed(() => Boolean(serverAccess.value?.serverAccessGranted) || Boolean(serverAccess.value?.member?.roleIds?.some((id) => mediaAccessRoleIds.has(id))))
+
 const adminTab = ref<AdminTab>('overview')
 const adminOverview = ref<any>(null)
 const discordRoles = ref<any[]>([])
@@ -390,7 +393,7 @@ const activeRule = ref(0)
 <template>
   <div class="app-shell relative min-h-screen overflow-hidden bg-ink text-paper" :class="{ 'theme-light': isLight }">
     <div class="grain" />
-    <SiteHeader :page="page" :is-logged-in="isLoggedIn" :can-access-admin="canAccessAdmin" :can-access-media="Boolean(serverAccess?.serverAccessGranted)"
+    <SiteHeader :page="page" :is-logged-in="isLoggedIn" :can-access-admin="canAccessAdmin" :can-access-media="canAccessMedia"
       :is-light="isLight" :snow-enabled="snowEnabled" @navigate="navigate" @login="handleDiscordLogin"
       @toggle-theme="isLight = !isLight" @toggle-snow="snowEnabled = !snowEnabled" />
 
@@ -400,7 +403,7 @@ const activeRule = ref(0)
       <section v-else key="subpage" class="subpage-dark relative min-h-screen bg-ink text-paper"><div class="absolute inset-x-0 top-0 h-2 bg-acid" /><div class="mx-auto max-w-[1440px] px-5 pb-24 pt-24 md:px-10 md:pt-32 page-shell"><div class="mb-14 flex items-end justify-between border-b-2 border-ink pb-8"><div><p class="mb-4 text-[10px] font-bold uppercase tracking-[.3em] text-black/50">HIVE YORK / NEW YORK / 2024</p><h1 class="display text-[clamp(3.4rem,8vw,7rem)] leading-[.82]">{{ pageTitle }}</h1></div><span class="hidden text-7xl font-black text-ink/10 md:block">0{{ page === 'updates' ? 2 : page === 'rules' ? 3 : page === 'promos' ? 4 : page === 'profile' ? 5 : 6 }}</span></div>
 
         <ApplicationsPage v-if="page === 'applications'" :token="accessToken" @login="handleApplicationLogin" />
-        <MediaVault v-else-if="page === 'media' && accessToken && serverAccess?.serverAccessGranted" :token="accessToken" />
+        <MediaVault v-else-if="page === 'media' && accessToken && canAccessMedia" :token="accessToken" />
         <div v-else-if="page === 'updates'">
           <div class="mb-8 flex flex-wrap items-center justify-between gap-4 border-y border-ink/20 py-3">
             <div class="flex flex-wrap items-center gap-2">
