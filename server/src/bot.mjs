@@ -1,5 +1,7 @@
 import { Client, GatewayIntentBits, PermissionFlagsBits } from 'discord.js'
 import { readStore, writeStore } from './store.mjs'
+import { attachApplicationBot, applicationChannels, validateDestinations } from './application-discord.mjs'
+import { CHANNELS } from './applications.mjs'
 
 let client = null
 let activeGuild = null
@@ -7,6 +9,7 @@ let membersIntentEnabled = false
 let messageContentEnabled = false
 let lastError = null
 let onUpdateCallback = null
+let retryTimer = null
 
 function formatDiscordDate(date) {
   return new Date(date).toLocaleDateString('tr-TR', {
@@ -43,13 +46,9 @@ export function messageToUpdateItem(msg) {
 
   if (!body) {
     body = title
-    if (title.length > 52) {
-      title = `${title.slice(0, 49)}...`
-    } else {
+    if (title.length <= 52) {
       title = 'Şehir Güncellemesi'
     }
-  } else if (title.length > 72) {
-    title = `${title.slice(0, 69)}...`
   }
 
   return {
@@ -69,6 +68,7 @@ export function getConfiguredUpdatesChannelId() {
 }
 
 export async function syncUpdatesChannelHistory(channelId = getConfiguredUpdatesChannelId()) {
+  if (applicationChannels().has(channelId)) return { ok: false, added: 0, total: 0, reason: 'Başvuru kanalı kamuya açık duyuru akışına bağlanamaz.' }
   if (!client?.isReady() || !channelId) {
     return { ok: false, added: 0, total: 0, reason: 'Bot hazır değil veya kanal ID tanımlı değil.' }
   }
@@ -89,26 +89,37 @@ export async function syncUpdatesChannelHistory(channelId = getConfiguredUpdates
     }
 
     const store = readStore()
-    const existingIds = new Set(store.updates.map((u) => u.sourceMessageId).filter(Boolean))
+    const existingItems = new Map(store.updates.filter((u) => u.sourceMessageId).map((u) => [u.sourceMessageId, u]))
     const newItems = []
+    let restoredTitles = 0
 
     for (const msg of fetched) {
-      if (existingIds.has(msg.id)) continue
+      if (msg.author?.id === client.user?.id && /\bHY-[A-F0-9]{24}\b/.test(msg.content || '')) continue
       const item = messageToUpdateItem(msg)
       if (item) {
+        const existing = existingItems.get(msg.id)
+        if (existing) {
+          // Recover only titles previously shortened by the importer, never replace the stored body.
+          const prefix = existing.title?.endsWith('...') ? existing.title.slice(0, -3) : ''
+          if (prefix && item.title.startsWith(prefix) && item.title.length > existing.title.length) {
+            existing.title = item.title
+            restoredTitles++
+          }
+          continue
+        }
         newItems.push(item)
-        existingIds.add(msg.id)
+        existingItems.set(msg.id, item)
       }
     }
 
     if (newItems.length > 0) {
       newItems.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0))
       store.updates = [...newItems, ...store.updates]
-      writeStore(store)
     }
+    if (newItems.length || restoredTitles) writeStore(store)
 
     console.log(`[Bot] Kanal geçmişi senkronize edildi (${channelId}): ${newItems.length} yeni güncelleme eklendi.`)
-    return { ok: true, added: newItems.length, total: store.updates.length, updates: store.updates }
+    return { ok: true, added: newItems.length, restoredTitles, total: store.updates.length, updates: store.updates }
   } catch (err) {
     console.error('[Bot] Kanal geçmişi çekilemedi:', err?.message || err)
     return { ok: false, added: 0, total: 0, reason: err?.message || 'Kanal mesajları okunamadı.' }
@@ -127,8 +138,17 @@ async function resolveGuild(c) {
   if (configuredGuildId) {
     return await c.guilds.fetch(configuredGuildId)
   }
+  // Prefer the explicitly supplied Hive York application channel over an arbitrary guild.
+  for (const channelId of [CHANNELS.submitted, getConfiguredUpdatesChannelId()].filter(Boolean)) {
+    try {
+      const channel = await c.channels.fetch(channelId)
+      if (channel?.guildId) return await c.guilds.fetch(channel.guildId)
+    } catch { /* fall back only when the bot is in a single guild */ }
+  }
   await c.guilds.fetch()
-  return c.guilds.cache.first() || null
+  if (c.guilds.cache.size === 1) return c.guilds.cache.first()
+  if (c.guilds.cache.size > 1) throw new Error('Birden fazla Discord sunucusu bulundu. DISCORD_GUILD_ID tanımlanmalı.')
+  return null
 }
 
 async function syncGuildCache() {
@@ -158,6 +178,7 @@ export async function startDiscordBot({ onUpdate } = {}) {
 
   const boot = async (withMembersIntent, withMessageContent) => {
     const c = createClient(withMembersIntent, withMessageContent)
+    const startApplications = attachApplicationBot(c, () => activeGuild)
 
     c.once('ready', async () => {
       client = c
@@ -168,11 +189,15 @@ export async function startDiscordBot({ onUpdate } = {}) {
       try {
         activeGuild = await resolveGuild(c)
         if (activeGuild) {
+          void startApplications()
           await syncGuildCache()
           console.log(`[Bot] Bağlı sunucu: ${activeGuild.name} (${activeGuild.id}) | Üye sayısı: ${activeGuild.memberCount}`)
           const channelId = getConfiguredUpdatesChannelId()
           if (channelId) {
-            await syncUpdatesChannelHistory(channelId)
+            const result = await syncUpdatesChannelHistory(channelId)
+            if (result.ok && (result.added || result.restoredTitles)) {
+              onUpdateCallback?.({ type: 'updates_synced', updates: result.updates })
+            }
           }
         } else {
           console.warn('[Bot] Bot henüz hiçbir Discord sunucusunda bulunmuyor.')
@@ -186,6 +211,7 @@ export async function startDiscordBot({ onUpdate } = {}) {
     c.on('messageCreate', (msg) => {
       const targetChannelId = getConfiguredUpdatesChannelId()
       if (!targetChannelId || msg.channelId !== targetChannelId) return
+      if (applicationChannels().has(targetChannelId) || (msg.author?.id === c.user?.id && /\bHY-[A-F0-9]{24}\b/.test(msg.content || ''))) return
       const item = messageToUpdateItem(msg)
       if (!item) return
 
@@ -200,38 +226,39 @@ export async function startDiscordBot({ onUpdate } = {}) {
     })
 
     c.on('guildCreate', async (guild) => {
-      if (!activeGuild) {
+      if (!activeGuild && (!process.env.DISCORD_GUILD_ID || process.env.DISCORD_GUILD_ID === guild.id) && c.guilds.cache.size === 1) {
         activeGuild = guild
         await syncGuildCache()
+        void startApplications()
       }
     })
 
     await c.login(token)
   }
 
-  try {
-    await boot(true, true)
-  } catch (err) {
-    const msg = String(err?.message || err)
-    if (msg.includes('disallowed intents') || msg.includes('Disallowed intent')) {
-      console.warn('[Bot] Bazı Privileged Intent izinleri Discord Portalda kapalı; temel mesaj/sunucu modu deneniyor...')
-      try {
-        await boot(false, true)
-      } catch (err2) {
-        const msg2 = String(err2?.message || err2)
-        if (msg2.includes('disallowed intents') || msg2.includes('Disallowed intent')) {
-          console.warn('[Bot] Message Content Intent de kapalı; temel modda başlatılıyor...')
-          await boot(false, false)
-        } else {
-          lastError = msg2
-          console.error('[Bot] Başlatma hatası:', msg2)
-        }
+  for (const [members, messages] of [[true, true], [false, true], [false, false]]) {
+    try {
+      await boot(members, messages)
+      if (retryTimer) clearTimeout(retryTimer)
+      retryTimer = null
+      return
+    } catch (err) {
+      const msg = String(err?.message || err)
+      if (/disallowed intent/i.test(msg) && (members || messages)) {
+        console.warn('[Bot] Discord intent izni eksik; daha sınırlı mod deneniyor.')
+        continue
       }
-    } else {
       lastError = msg
       console.error('[Bot] Başlatma hatası:', msg)
+      if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|network|fetch failed/i.test(msg) && !retryTimer) {
+        console.log('[Bot] Bağlantı 30 saniye sonra yeniden denenecek.')
+        retryTimer = setTimeout(() => { retryTimer = null; void startDiscordBot({ onUpdate }) }, 30000)
+        retryTimer.unref()
+      }
+      return
     }
   }
+
 }
 
 export function getBotStatus() {
@@ -307,7 +334,7 @@ export async function getMemberRolesAndStatus(userId) {
     }
   }
   try {
-    const member = await activeGuild.members.fetch(userId)
+    const member = await activeGuild.members.fetch({ user: userId, force: true })
     const roles = member.roles.cache
       .filter((r) => r.id !== activeGuild.id)
       .sort((a, b) => b.position - a.position)
@@ -332,4 +359,8 @@ export async function getMemberRolesAndStatus(userId) {
       roles: [],
     }
   }
+}
+
+export async function validateApplicationDestinations(form) {
+  return validateDestinations(activeGuild, form, getConfiguredUpdatesChannelId())
 }
