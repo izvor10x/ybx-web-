@@ -8,7 +8,7 @@ import { applicationStore } from './applications.mjs'
 import { registerApplicationRoutes, rateLimit } from './application-routes.mjs'
 import { applicationChannels } from './application-discord.mjs'
 import { createReadStream } from 'node:fs'
-import { getMedia, hasServerAccess, listMedia, mediaCanRead, parseUpload, removeMedia } from './media.mjs'
+import { createShareLink, getMedia, getMediaByShareToken, hasServerAccess, listMedia, mediaCanRead, parseUpload, removeMedia } from './media.mjs'
 import { readSnapshot, saveSnapshot, verifyBridgeRequest } from './fivem-bridge.mjs'
 import {
   getBotStatus,
@@ -226,6 +226,14 @@ app.get('/api/media/public/:id/content', (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   createReadStream(new URL(`../data/media/${item.storageName}`, import.meta.url)).on('error', () => res.status(404).end()).pipe(res)
 })
+app.get('/api/media/share/:token/content', (req, res) => {
+  const item = getMediaByShareToken(String(req.params.token || ''))
+  if (!item) return res.status(404).end()
+  res.setHeader('Content-Type', item.contentType)
+  res.setHeader('Content-Disposition', `${item.contentType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${item.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  createReadStream(new URL(`../data/media/${item.storageName}`, import.meta.url)).on('error', () => res.status(404).end()).pipe(res)
+})
 app.get('/api/media', requireDiscordAuth, requireServerAccess, (req, res) => {
   res.json({ items: listMedia(req.auth, { category: String(req.query.category || ''), mine: req.query.mine === '1' }) })
 })
@@ -240,6 +248,11 @@ app.get('/api/media/:id/content', requireDiscordAuth, requireServerAccess, (req,
   res.setHeader('Content-Disposition', `${item.contentType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${item.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   createReadStream(new URL(`../data/media/${item.storageName}`, import.meta.url)).on('error', () => res.status(404).end()).pipe(res)
+})
+app.post('/api/media/:id/share', requireDiscordAuth, requireServerAccess, (req, res) => {
+  const token = createShareLink(req.params.id, req.auth)
+  if (!token) return res.status(404).json({ error: 'Dosya bulunamadı veya paylaşma yetkin yok.' })
+  res.json({ url: `${req.protocol}://${req.get('host')}/api/media/share/${token}/content` })
 })
 app.delete('/api/media/:id', requireDiscordAuth, requireServerAccess, (req, res) => {
   if (!removeMedia(req.params.id, req.auth)) return res.status(404).json({ error: 'Dosya bulunamadı veya silme yetkin yok.' })

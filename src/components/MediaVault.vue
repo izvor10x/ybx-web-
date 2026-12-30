@@ -16,8 +16,13 @@ async function upload() {
 }
 async function openItem(item: MediaItem) { const res = await fetch(`${api}/api/media/${item.id}/content`, { headers: headers() }); if (!res.ok) return; const blob = await res.blob(); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener,noreferrer'); setTimeout(() => URL.revokeObjectURL(url), 60000) }
 async function copyLink(item: MediaItem) {
-  if (item.visibility !== 'public') { notice.value = 'Özel dosyalar yalnızca giriş yaptığın hesapla açılır. Link paylaşımı için görünürlüğü Topluluğa açık seç.'; return }
-  const link = `${api || window.location.origin}/api/media/public/${item.id}/content`
+  let link = `${api || window.location.origin}/api/media/public/${item.id}/content`
+  if (item.visibility !== 'public') {
+    const share = await fetch(`${api}/api/media/${item.id}/share`, { method: 'POST', headers: headers() })
+    const data = await share.json()
+    if (!share.ok || !data.url) { notice.value = data.error || 'Paylaşım linki oluşturulamadı.'; return }
+    link = data.url
+  }
   try {
     await navigator.clipboard.writeText(link)
   } catch {

@@ -50,6 +50,13 @@ export function listMedia(auth, { category = '', mine = false } = {}) {
   return read().filter(item => mediaCanRead(item, auth) && (!category || item.category === category) && (!mine || item.ownerId === auth.user.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicItem)
 }
 export function getMedia(id) { return read().find(item => item.id === id) }
+export function createShareLink(id, auth) {
+  const items = read(); const item = items.find(x => x.id === id)
+  if (!item || (item.ownerId !== auth?.user?.id && !auth?.permissions?.includes('media'))) return null
+  if (!item.shareToken) { item.shareToken = randomUUID(); write(items) }
+  return item.shareToken
+}
+export function getMediaByShareToken(token) { return read().find(item => item.shareToken === token) }
 export function removeMedia(id, auth) {
   const items = read(); const item = items.find(x => x.id === id)
   if (!item || (item.ownerId !== auth.user.id && !auth.permissions?.includes('media'))) return false
