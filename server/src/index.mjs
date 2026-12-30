@@ -147,10 +147,17 @@ app.get('/api/server/snapshot', (_req, res) => {
 app.get('/api/characters', async (_req, res) => {
   const snapshot = readSnapshot()
   const approvedStories = applicationStore().approvedCharacterStories()
-  const characters = (snapshot.players || []).filter(player => player.character && (player.character.firstName || player.character.lastName)).map(player => ({
+  const source = Array.isArray(snapshot.characters) ? snapshot.characters : (snapshot.players || [])
+  const characters = source.filter(player => player.character && (player.character.firstName || player.character.lastName)).map(player => ({
+    citizenid: player.citizenid || '',
+    discordId: player.discordId || '',
     name: [player.character.firstName, player.character.lastName].filter(Boolean).join(' ') || 'İsimsiz karakter',
     story: approvedStories.get(String(player.discordId || '')) || player.character.story || '',
     avatarUrl: player.character.avatarUrl || '',
+    approved: player.character.approved === true,
+    money: player.money || { cash: 0, bank: 0 },
+    job: player.job || null,
+    gang: player.gang || null,
   }))
   res.json({ characters })
 })
@@ -241,12 +248,14 @@ app.get('/api/admin/overview', requireDiscordAuth, requirePermission('overview')
 
 app.get('/api/admin/game/overview', requireDiscordAuth, requirePermission('gameAdmin'), (_req, res) => {
   const snapshot = readSnapshot()
-  const players = Array.isArray(snapshot.players) ? snapshot.players.filter(player => player.source || player.online) : []
+  const players = Array.isArray(snapshot.players) ? snapshot.players.filter(player => player.online === true || player.source !== null) : []
+  const characters = Array.isArray(snapshot.characters) ? snapshot.characters : players
   res.json({
     updatedAt: snapshot.updatedAt,
-    online: snapshot.online || players.length,
+    online: Number(snapshot.online) || players.length,
     players,
-    economy: players.reduce((summary, player) => ({
+    characters,
+    economy: characters.reduce((summary, player) => ({
       cash: summary.cash + (Number(player.money?.cash) || 0),
       bank: summary.bank + (Number(player.money?.bank) || 0),
     }), { cash: 0, bank: 0 }),
