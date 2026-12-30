@@ -239,6 +239,20 @@ app.get('/api/admin/overview', requireDiscordAuth, requirePermission('overview')
   })
 })
 
+app.get('/api/admin/game/overview', requireDiscordAuth, requirePermission('gameAdmin'), (_req, res) => {
+  const snapshot = readSnapshot()
+  const players = Array.isArray(snapshot.players) ? snapshot.players.filter(player => player.source || player.online) : []
+  res.json({
+    updatedAt: snapshot.updatedAt,
+    online: snapshot.online || players.length,
+    players,
+    economy: players.reduce((summary, player) => ({
+      cash: summary.cash + (Number(player.money?.cash) || 0),
+      bank: summary.bank + (Number(player.money?.bank) || 0),
+    }), { cash: 0, bank: 0 }),
+  })
+})
+
 app.post('/api/admin/announcements', requireDiscordAuth, requirePermission('announcements'), (req, res) => {
   const { tag, date, title, body, imageUrl } = req.body || {}
   if (!title?.trim() || !body?.trim()) {

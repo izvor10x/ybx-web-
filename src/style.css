@@ -85,6 +85,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .media-card:hover { transform: translateY(-4px); border-color: #ffbe0b; background: rgba(255,190,11,.07); }
 .media-icon { display: grid; height: 7rem; place-items: center; border: 1px solid rgba(255,190,11,.3); background: linear-gradient(135deg, rgba(255,190,11,.18), transparent); color: #ffbe0b; font-size: 2.5rem; }
 .media-badge { flex-shrink: 0; border: 1px solid rgba(16,16,16,.18); padding: .35rem .45rem; font-size: .55rem; font-weight: 900; letter-spacing: .12em; }
+.game-player-row { display:grid; grid-template-columns:minmax(180px,1.4fr) minmax(120px,1fr) minmax(120px,1fr) 90px auto; gap:14px; align-items:center; border:1px solid rgba(16,16,16,.14); padding:14px; }
+.game-player-row>div { display:grid; gap:4px; min-width:0; }
+.game-player-row strong { font-size:.86rem; }
+.game-player-row span { font-size:.72rem; font-weight:800; }
+.game-player-row small { color:rgba(16,16,16,.52); font-size:.65rem; overflow-wrap:anywhere; }
+@media(max-width:900px){.game-player-row{grid-template-columns:1fr 1fr}.game-player-row button{width:max-content}}
 .character-empty { border: 1px solid rgba(16,16,16,.15); padding: 7rem 2rem; text-align: center; }
 .character-card { border: 1px solid rgba(16,16,16,.15); padding: 1.25rem; transition: transform .3s ease, border-color .3s ease; }
 .character-card:hover { transform: translateY(-5px); border-color: #ffbe0b; }

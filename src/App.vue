@@ -5,10 +5,11 @@ import ApplicationsPage from './components/ApplicationsPage.vue'
 import ApplicationAdmin from './components/ApplicationAdmin.vue'
 import MediaVault from './components/MediaVault.vue'
 import CharactersPage from './components/CharactersPage.vue'
+import GameAdmin from './components/GameAdmin.vue'
 
 import SiteHeader, { type Page } from './components/SiteHeader.vue'
 type UpdatesMode = 'announcements' | 'scripts'
-type AdminTab = 'overview' | 'announcements' | 'scripts' | 'rules' | 'users' | 'applications' | 'applicationForms'
+type AdminTab = 'overview' | 'announcements' | 'scripts' | 'rules' | 'users' | 'applications' | 'applicationForms' | 'gameAdmin'
 type UpdateItem = { tag: string; date: string; title: string; body: string; imageUrl?: string; sourceMessageId?: string }
 
 const page = ref<Page>('home')
@@ -80,6 +81,7 @@ const permissionLabels: { key: AdminTab; label: string }[] = [
   { key: 'applications', label: 'Başvurular' },
   { key: 'applicationForms', label: 'Başvuru Formları' },
   { key: 'users', label: 'Roller & Üyeler' },
+  { key: 'gameAdmin', label: 'Oyun Yönetimi' },
 ]
 
 function hasPermission(perm: AdminTab): boolean {
@@ -463,7 +465,8 @@ const activeRule = ref(0)
           </aside>
 
           <div class="grid gap-5">
-            <div v-if="adminTab === 'overview'" class="grid gap-5">
+            <GameAdmin v-if="adminTab === 'gameAdmin' && accessToken" :token="accessToken" />
+            <div v-else-if="adminTab === 'overview'" class="grid gap-5">
               <div class="grid gap-5 md:grid-cols-3">
                 <div class="admin-stat">
                   <span>SUNUCU ÜYESİ</span>
