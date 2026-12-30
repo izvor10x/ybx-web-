@@ -145,14 +145,7 @@ app.get('/api/server/snapshot', (_req, res) => {
 })
 app.get('/api/characters', async (_req, res) => {
   const snapshot = readSnapshot()
-  const approvedRoles = new Set(['1509592606689067090', '1509592605036515420'])
-  const approvedPlayers = await Promise.all((snapshot.players || []).map(async player => {
-    if (player.character?.approved) return player
-    if (!/^\d{17,20}$/.test(String(player.discordId || ''))) return null
-    const member = await getMemberRolesAndStatus(player.discordId)
-    return member.roleIds.some(roleId => approvedRoles.has(roleId)) ? player : null
-  }))
-  const characters = approvedPlayers.filter(Boolean).map(player => ({
+  const characters = (snapshot.players || []).filter(player => player.character && (player.character.firstName || player.character.lastName)).map(player => ({
     name: [player.character.firstName, player.character.lastName].filter(Boolean).join(' ') || 'İsimsiz karakter',
     story: player.character.story || '',
     avatarUrl: player.character.avatarUrl || '',
