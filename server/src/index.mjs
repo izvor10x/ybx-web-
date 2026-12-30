@@ -4,6 +4,7 @@ import cors from 'cors'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { ALL_PERMISSIONS, GOD_ROLE_ID, readStore, writeStore } from './store.mjs'
+import { applicationStore } from './applications.mjs'
 import { registerApplicationRoutes, rateLimit } from './application-routes.mjs'
 import { applicationChannels } from './application-discord.mjs'
 import { createReadStream } from 'node:fs'
@@ -145,9 +146,10 @@ app.get('/api/server/snapshot', (_req, res) => {
 })
 app.get('/api/characters', async (_req, res) => {
   const snapshot = readSnapshot()
+  const approvedStories = applicationStore().approvedCharacterStories()
   const characters = (snapshot.players || []).filter(player => player.character && (player.character.firstName || player.character.lastName)).map(player => ({
     name: [player.character.firstName, player.character.lastName].filter(Boolean).join(' ') || 'İsimsiz karakter',
-    story: player.character.story || '',
+    story: approvedStories.get(String(player.discordId || '')) || player.character.story || '',
     avatarUrl: player.character.avatarUrl || '',
   }))
   res.json({ characters })
