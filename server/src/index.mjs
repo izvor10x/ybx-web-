@@ -169,7 +169,7 @@ app.get('/api/team', async (_req, res) => {
     '1253716085262520351',
   ])
   const roles = {
-    '938754386547576862': 'Project Leader',
+    '938754386547576862': 'Project Leader / Lead Developer',
     '870764278997733396': 'Project Leader',
     '1253716085262520351': 'Admin',
   }
