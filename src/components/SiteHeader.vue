@@ -1,5 +1,5 @@
 <script lang="ts">
-export type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin' | 'applications' | 'media' | 'characters'
+export type Page = 'home' | 'updates' | 'rules' | 'promos' | 'profile' | 'admin' | 'applications' | 'media' | 'characters' | 'team'
 </script>
 
 <script setup lang="ts">
@@ -27,6 +27,7 @@ const links: { page: Page; label: string }[] = [
   { page: 'rules', label: 'Kurallar' },
   { page: 'applications', label: 'Başvuru' },
   { page: 'characters', label: 'Karakterler' },
+  { page: 'team', label: 'Ekibimiz' },
 ]
 const navigation = computed(() => props.canAccessAdmin
   ? [...links, ...(props.canAccessMedia ? [{ page: 'media' as const, label: 'Arşiv' }] : []), { page: 'admin' as const, label: 'Admin' }]

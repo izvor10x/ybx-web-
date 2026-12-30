@@ -330,6 +330,25 @@ export function getGuildMembers() {
     }))
 }
 
+export async function getDiscordProfiles(userIds = []) {
+  const profiles = []
+  for (const id of userIds) {
+    try {
+      const user = await client?.users.fetch(String(id), { force: true })
+      if (!user) continue
+      profiles.push({
+        id: user.id,
+        username: user.username,
+        displayName: user.globalName || user.username,
+        avatarUrl: user.displayAvatarURL({ size: 256 }),
+      })
+    } catch {
+      profiles.push({ id: String(id), username: String(id), displayName: 'Discord kullanıcısı', avatarUrl: '' })
+    }
+  }
+  return profiles
+}
+
 export async function getMemberRolesAndStatus(userId) {
   if (!activeGuild || !userId) {
     return {

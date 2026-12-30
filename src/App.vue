@@ -6,6 +6,7 @@ import ApplicationAdmin from './components/ApplicationAdmin.vue'
 import MediaVault from './components/MediaVault.vue'
 import CharactersPage from './components/CharactersPage.vue'
 import GameAdmin from './components/GameAdmin.vue'
+import TeamPage from './components/TeamPage.vue'
 
 import SiteHeader, { type Page } from './components/SiteHeader.vue'
 type UpdatesMode = 'announcements' | 'scripts'
@@ -108,6 +109,7 @@ const pageTitle = computed(() => ({
   admin: 'Şehrin kontrol odası.',
   media: 'Kendi izlerini sakla.',
   characters: 'Şehrin karakterleri.',
+  team: 'Şehri inşa eden ekip.',
 }[page.value]))
 
 async function loadContent() {
@@ -409,6 +411,7 @@ const activeRule = ref(0)
         <ApplicationsPage v-if="page === 'applications'" :token="accessToken" @login="handleApplicationLogin" />
         <MediaVault v-else-if="page === 'media' && accessToken && canAccessMedia" :token="accessToken" />
         <CharactersPage v-else-if="page === 'characters'" />
+        <TeamPage v-else-if="page === 'team'" />
         <div v-else-if="page === 'updates'">
           <div class="mb-8 flex flex-wrap items-center justify-between gap-4 border-y border-ink/20 py-3">
             <div class="flex flex-wrap items-center gap-2">

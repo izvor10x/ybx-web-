@@ -15,6 +15,7 @@ import {
   getGuildMembers,
   getGuildRoles,
   getMemberRolesAndStatus,
+  getDiscordProfiles,
   startDiscordBot,
   syncUpdatesChannelHistory,
 } from './bot.mjs'
@@ -160,6 +161,19 @@ app.get('/api/characters', async (_req, res) => {
     gang: player.gang || null,
   }))
   res.json({ characters })
+})
+app.get('/api/team', async (_req, res) => {
+  const members = await getDiscordProfiles([
+    '938754386547576862',
+    '870764278997733396',
+    '1253716085262520351',
+  ])
+  const roles = {
+    '938754386547576862': 'Project Leader',
+    '870764278997733396': 'Project Leader',
+    '1253716085262520351': 'Admin',
+  }
+  res.json({ members: members.map(member => ({ ...member, role: roles[member.id] || 'Hive York Ekibi' })) })
 })
 app.post('/api/integrations/fivem/snapshot', (req, res) => {
   if (!verifyBridgeRequest(req)) return res.status(401).json({ error: 'Geçersiz FiveM köprü imzası.' })
