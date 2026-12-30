@@ -164,12 +164,14 @@ app.get('/api/characters', async (_req, res) => {
 })
 app.get('/api/team', async (_req, res) => {
   const members = await getDiscordProfiles([
+    '1059767976380866621',
     '938754386547576862',
     '870764278997733396',
     '1253716085262520351',
   ])
   const roles = {
-    '938754386547576862': 'Project Leader / Lead Developer',
+    '1059767976380866621': 'Project Leader / Lead Developer',
+    '938754386547576862': 'Project Leader',
     '870764278997733396': 'Project Leader',
     '1253716085262520351': 'Admin',
   }
